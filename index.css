@@ -3956,6 +3956,21 @@ html.dark .app-segment__button.is-active {
   box-shadow: var(--btn-primary-shadow);
 }
 
+/* Toggle Ativo / Inativo do aluno (StudentDetailView) */
+.app-segment__button.student-status-toggle__active.is-active,
+html.dark .app-segment__button.student-status-toggle__active.is-active {
+  color: #fff;
+  background: #16a34a;
+  box-shadow: none;
+}
+
+.app-segment__button.student-status-toggle__inactive.is-active,
+html.dark .app-segment__button.student-status-toggle__inactive.is-active {
+  color: #fff;
+  background: #dc2626;
+  box-shadow: none;
+}
+
 .app-stat-grid.learning-admin__kpis {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

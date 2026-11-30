@@ -675,6 +675,45 @@ const StudentDetailView: React.FC<StudentDetailViewProps> = ({
         <h2 className="mt-4 text-3xl font-bold">{student.name}</h2>
         <p className="mt-2 text-sm text-[color:var(--text-muted)]">{t(student.type)} - {t('{age} anos', { age })}</p>
 
+        {(onDeactivateStudent || onActivateStudent) ? (
+          <div className="mt-4 flex justify-center">
+            <div className="app-segment" role="radiogroup" aria-label={t('Status do aluno')}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={student.status !== 'suspended'}
+                onClick={() => { if (student.status === 'suspended') void handleActivate(); }}
+                disabled={deactivateBusy || (student.status === 'suspended' && !onActivateStudent)}
+                className={`app-segment__button student-status-toggle__active ${student.status !== 'suspended' ? 'is-active' : ''}`}
+              >
+                {deactivateBusy && student.status === 'suspended'
+                  ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  : <UserCheck size={16} />}
+                {t('Ativo')}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={student.status === 'suspended'}
+                onClick={() => { if (student.status !== 'suspended') void handleDeactivate(); }}
+                disabled={deactivateBusy || (student.status !== 'suspended' && !onDeactivateStudent)}
+                className={`app-segment__button student-status-toggle__inactive ${student.status === 'suspended' ? 'is-active' : ''}`}
+              >
+                {deactivateBusy && student.status !== 'suspended'
+                  ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  : <UserX size={16} />}
+                {t('Inativo')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 flex justify-center">
+            <span className={`app-badge ${student.status === 'suspended' ? 'app-badge--danger' : 'app-badge--muted'}`}>
+              {student.status === 'suspended' ? t('Inativo') : t('Ativo')}
+            </span>
+          </div>
+        )}
+
         <div className="app-panel app-panel--soft mt-6 px-4 py-4">
           <div className="flex items-center justify-center gap-2 text-sm text-[color:var(--text-muted)]">
             <Mail size={16} />
@@ -683,34 +722,11 @@ const StudentDetailView: React.FC<StudentDetailViewProps> = ({
         </div>
 
         {student.status === 'suspended' ? (
-          <div className="mt-4 space-y-3">
-            <div className="app-alert app-alert--error flex items-center gap-2">
-              <UserX size={16} />
-              {t('Conta desativada — este aluno não pode acessar o aplicativo.')}
-            </div>
-            {onActivateStudent ? (
-              <button
-                type="button"
-                onClick={() => void handleActivate()}
-                disabled={deactivateBusy}
-                className="app-button app-button--green w-full"
-              >
-                {deactivateBusy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <CheckCircle2 size={16} />}
-                {deactivateBusy ? t('Reativando...') : t('Reativar aluno')}
-              </button>
-            ) : null}
+          <div className="app-alert app-alert--error mt-4 flex items-center gap-2">
+            <UserX size={16} />
+            {t('Conta desativada — este aluno não pode acessar o aplicativo.')}
           </div>
-        ) : (onDeactivateStudent ? (
-          <button
-            type="button"
-            onClick={() => void handleDeactivate()}
-            disabled={deactivateBusy}
-            className="app-button app-button--danger mt-4 w-full"
-          >
-            {deactivateBusy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <UserX size={16} />}
-            {deactivateBusy ? t('Desativando...') : t('Desativar aluno')}
-          </button>
-        ) : null)}
+        ) : null}
       </section>
 
       {(onAdminUpdateStudentProfile || onAdminUpdateStudentTimeline) ? (

@@ -1482,13 +1482,20 @@ const CalendarView: React.FC<CalendarViewProps> = ({
       .map(({ entry, at }) => ({ id: entry.id, name: nameFor(entry.userId), at }));
   }, [classAttendances, confirmedRoster]);
 
+  // Inativos (status 'suspended') nao entram na lista para marcar presenca; studentById segue
+  // com todos para aulas antigas continuarem mostrando o nome de quem foi inativado depois.
+  const activeAcademyStudents = useMemo(
+    () => academyStudents.filter((student) => student.status !== 'suspended'),
+    [academyStudents],
+  );
+
   const pendingPresencaStudents = useMemo(() => {
-    return [...academyStudents]
+    return [...activeAcademyStudents]
       .filter((student) => !rsvpByUserId.has(student.id) && !attendanceByUserId.has(student.id))
       .sort((a, b) =>
         (a.displayName ?? '').localeCompare(b.displayName ?? '', 'pt-BR'),
       );
-  }, [academyStudents, attendanceByUserId, rsvpByUserId]);
+  }, [activeAcademyStudents, attendanceByUserId, rsvpByUserId]);
 
   const filteredPresencaStudents = useMemo(() => {
     let list = pendingPresencaStudents;
@@ -2962,7 +2969,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                         </div>
                       ) : null}
 
-                      {academyStudents.length === 0 ? (
+                      {activeAcademyStudents.length === 0 ? (
                         <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-soft)', fontSize: '0.85rem' }}>
                           {t('Nenhum aluno cadastrado')}
                         </div>

@@ -366,9 +366,9 @@ const StudentRoster: React.FC<StudentRosterProps> = ({
   const [customEndDate, setCustomEndDate] = useState(toSaoPauloDateInput());
   const [internalSelectedStudentId, setInternalSelectedStudentId] = useState(selectedStudentId);
   const canManageDeactivated = Boolean(onDeactivateStudent || onActivateStudent);
-  // Quando existe a aba dedicada t('Desativados'), os suspensos ja vem fora da lista
-  // e o filtro de situacao seria redundante.
-  const showStatusFilter = !canManageDeactivated;
+  // Filtro de situacao sempre visivel: a lista abre em "Ativos" e da para ver "Inativos" ou "Todos".
+  // Para quem gerencia, os desativados chegam em `deactivatedStudents` e entram aqui no filtro.
+  const showStatusFilter = true;
   const shouldChooseAcademyFirst = requireAcademySelection && !selectedAcademyId;
   const showAcademyFilter = (enableAcademyFilter || requireAcademySelection) && academies.length > 0;
   const academyNameById = useMemo(() => new Map(academies.map((entry) => [entry.id, entry.name])), [academies]);
@@ -388,14 +388,14 @@ const StudentRoster: React.FC<StudentRosterProps> = ({
   }, [graduationRequests]);
 
   const scopedStudents = useMemo(() => (
-    students.filter((student) => {
+    (canManageDeactivated ? [...students, ...deactivatedStudents] : students).filter((student) => {
       if (!enableAcademyFilter || !selectedAcademyId) {
         return true;
       }
 
       return student.branchId === selectedAcademyId;
     })
-  ), [enableAcademyFilter, selectedAcademyId, students]);
+  ), [canManageDeactivated, deactivatedStudents, enableAcademyFilter, selectedAcademyId, students]);
 
   const gradeOptions = useMemo(() => (
     [...new Set(scopedStudents.map((student) => getStudentGrade(student)))]

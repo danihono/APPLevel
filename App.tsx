@@ -1273,6 +1273,14 @@ const App: React.FC = () => {
         subscribeToJoinRequests(scopedAcademyId, setJoinRequests, (error) => reportSessionError('data:subscribeToJoinRequests', error)),
         subscribeToReactivationRequests(scopedAcademyId, setReactivationRequests, (error) => reportSessionError('data:subscribeToReactivationRequests', error)),
       );
+    } else if (profile.role === 'superadmin') {
+      // Visao de rede: o superadmin tambem precisa ver (e aprovar) os pedidos de reativacao,
+      // senao recebe o push mas nao encontra o card em Notificacoes.
+      setGraduationRequests([]);
+      setJoinRequests([]);
+      unsubscribers.unshift(
+        subscribeToReactivationRequests(scopedAcademyId, setReactivationRequests, (error) => reportSessionError('data:subscribeToReactivationRequests:network', error)),
+      );
     } else {
       setGraduationRequests([]);
       setJoinRequests([]);

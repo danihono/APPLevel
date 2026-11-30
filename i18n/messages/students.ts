@@ -1,6 +1,7 @@
 import type { MessageCatalog } from './types';
 
 export const studentsMessages: MessageCatalog = {
+  "Status do aluno": { en: "Student status", es: "Estado del alumno" },
   "{progress} grau": { en: "{progress} stripe", es: "{progress} grado" },
   "{current}/{total} faixa": { en: "{current}/{total} belt", es: "{current}/{total} cinturón" },
   "Hoje ({date})": { en: "Today ({date})", es: "Hoy ({date})" },
