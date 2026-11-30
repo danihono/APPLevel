@@ -392,7 +392,8 @@ const RedesignPreview: React.FC = () => {
   const [overlayClosed, setOverlayClosed] = useState(false);
   // Demo: ida do aluno por aula depois de tocar em Confirmar/Cancelar (antes disso vale o mockRsvps).
   const previewRsvpRef = useRef(new Map<string, boolean>());
-  const [selectedStudentId, setSelectedStudentId] = useState('aluno-marina');
+  const [selectedStudentId, setSelectedStudentId] = useState(() => readParam('student') || 'aluno-marina');
+  const [studentStatusById, setStudentStatusById] = useState<Record<string, UserRecord['status']>>({});
   // Superadmin: unidade em foco ('' = rede inteira) e periodo das estatisticas.
   const [saAcademyId, setSaAcademyId] = useState('');
   const [saFocusPeriod, setSaFocusPeriod] = useState<FocusPeriodPreset>('3m');
@@ -489,8 +490,14 @@ const RedesignPreview: React.FC = () => {
   const rosterClasses = [...previewClasses, ...previewHistoryClasses];
   const professors = previewUsers.filter((user) => user.role === 'professor').map((user) => ({ id: user.id, displayName: user.displayName }));
   const toUi = (record: FirestoreEntity<UserRecord>) => toUiUser({ id: record.id, user: record, graduations: [], fights: [] });
-  const activeStudents = previewUsers.filter((user) => user.role === 'student' && user.status !== 'suspended').map(toUi);
-  const suspendedStudents = previewUsers.filter((user) => user.role === 'student' && user.status === 'suspended').map(toUi);
+  // Demo: o toggle Ativo/Inativo do perfil do aluno muda o status localmente.
+  const demoUsers = previewUsers.map((user) => (studentStatusById[user.id] ? { ...user, status: studentStatusById[user.id] } : user));
+  const activeStudents = demoUsers.filter((user) => user.role === 'student' && user.status !== 'suspended').map(toUi);
+  const suspendedStudents = demoUsers.filter((user) => user.role === 'student' && user.status === 'suspended').map(toUi);
+  const setDemoStudentStatus = (status: UserRecord['status']) => async (userId: string) => {
+    await delay(undefined);
+    setStudentStatusById((current) => ({ ...current, [userId]: status }));
+  };
   const studentClassNames = new Map<string, string>([
     ...previewClasses.map((lesson) => [lesson.id, lesson.title] as [string, string]),
     ...previewStudentAttendances.map((entry) => [entry.classId, 'Iniciante'] as [string, string]),
@@ -773,7 +780,7 @@ const RedesignPreview: React.FC = () => {
             classes={staffClasses}
             attendances={[]}
             attendanceRequests={previewAttendanceRequests}
-            academyStudents={previewUsers.filter((user) => user.role === 'student')}
+            academyStudents={demoUsers.filter((user) => user.role === 'student')}
             progressionRules={previewAcademy.progressionRules}
             onCreateClass={async () => delay({ requestedCount: 1, createdCount: 1, skippedCount: 0, skipped: [] }) as never}
             onEditClass={async () => delay({ requestedCount: 1, updatedCount: 1, skippedCount: 0, skipped: [] }) as never}
@@ -862,8 +869,8 @@ const RedesignPreview: React.FC = () => {
             onAdminUpdateStudentProfile={saveDelay}
             onAdminUpdateStudentTimeline={saveDelay}
             onAdminUpdateStudentPhoto={saveDelay}
-            onDeactivateStudent={saveDelay}
-            onActivateStudent={saveDelay}
+            onDeactivateStudent={setDemoStudentStatus('suspended')}
+            onActivateStudent={setDemoStudentStatus('active')}
             viewerRole="professor"
           />
         );

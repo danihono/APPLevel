@@ -3957,15 +3957,15 @@ html.dark .app-segment__button.is-active {
 }
 
 /* Toggle Ativo / Inativo do aluno (StudentDetailView) */
-.app-segment__button.student-status-toggle__active.is-active,
-html.dark .app-segment__button.student-status-toggle__active.is-active {
+.app-segment .app-segment__button.student-status-toggle__active.is-active,
+html .app-shell .app-segment .app-segment__button.student-status-toggle__active.is-active {
   color: #fff;
   background: #16a34a;
   box-shadow: none;
 }
 
-.app-segment__button.student-status-toggle__inactive.is-active,
-html.dark .app-segment__button.student-status-toggle__inactive.is-active {
+.app-segment .app-segment__button.student-status-toggle__inactive.is-active,
+html .app-shell .app-segment .app-segment__button.student-status-toggle__inactive.is-active {
   color: #fff;
   background: #dc2626;
   box-shadow: none;
