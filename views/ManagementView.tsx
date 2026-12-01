@@ -75,6 +75,8 @@ interface ManagementViewProps {
     lastStripeDateOverride?: string;
   }) => Promise<void>;
   onAdminUpdateStudentPhoto?: (payload: { userId: string; photoFile: File }) => Promise<void>;
+  onDeactivateStudent?: (userId: string) => Promise<void>;
+  onActivateStudent?: (userId: string) => Promise<void>;
   onAdminSetUserMemberships?: (payload: { userId: string; memberships: string[] }) => Promise<void>;
   onUpdateInstructor?: (payload: {
     userId: string;
@@ -215,6 +217,8 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   onAdminUpdateStudentProfile,
   onAdminUpdateStudentTimeline,
   onAdminUpdateStudentPhoto,
+  onDeactivateStudent,
+  onActivateStudent,
   onAdminSetUserMemberships,
   onUpdateInstructor,
 }) => {
@@ -256,6 +260,15 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       videoLibrary: studentVideoLibraryById.get(entry.id),
     }))
   ), [studentVideoLibraryById, students]);
+  // Ativos na lista principal; inativos (suspended) vao para o filtro/aba "Desativados".
+  const activeRosterUsers = useMemo(
+    () => studentRosterUsers.filter((entry) => entry.status !== 'suspended'),
+    [studentRosterUsers],
+  );
+  const deactivatedRosterUsers = useMemo(
+    () => studentRosterUsers.filter((entry) => entry.status === 'suspended'),
+    [studentRosterUsers],
+  );
   const activeClasses = classes.filter((entry) => entry.status === 'active').length;
   const sortedInstructors = useMemo(() => (
     [...instructors].sort((left, right) => {
@@ -569,7 +582,10 @@ const ManagementView: React.FC<ManagementViewProps> = ({
 
         {managementSection === 'students' ? (
           <StudentRoster
-            students={studentRosterUsers}
+            students={activeRosterUsers}
+            deactivatedStudents={deactivatedRosterUsers}
+            onDeactivateStudent={onDeactivateStudent}
+            onActivateStudent={onActivateStudent}
             progressionRules={managedAcademy.progressionRules}
             rankingAttendances={rankingAttendances}
             classes={classes}
@@ -715,7 +731,10 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       {managementSection === 'students' ? (
         hasManagedAcademy ? (
           <StudentRoster
-            students={studentRosterUsers}
+            students={activeRosterUsers}
+            deactivatedStudents={deactivatedRosterUsers}
+            onDeactivateStudent={onDeactivateStudent}
+            onActivateStudent={onActivateStudent}
             progressionRules={managedAcademy.progressionRules}
             rankingAttendances={rankingAttendances}
             classes={classes}

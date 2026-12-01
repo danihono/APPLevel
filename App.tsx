@@ -3174,6 +3174,8 @@ const App: React.FC = () => {
             onAdminUpdateStudentProfile={handleAdminUpdateStudentProfile}
             onAdminUpdateStudentTimeline={handleAdminUpdateStudentTimeline}
             onAdminUpdateStudentPhoto={handleAdminUpdateStudentPhoto}
+            onDeactivateStudent={handleDeactivateStudent}
+            onActivateStudent={handleActivateStudent}
             onAdminSetUserMemberships={isSuperAdmin ? handleAdminSetUserMemberships : undefined}
             onUpdateInstructor={handleUpdateInstructor}
           />
