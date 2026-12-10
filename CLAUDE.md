@@ -103,6 +103,15 @@ Firebase Auth com *custom claims* no JWT contendo `role` e `academyId`. Papéis:
 `student`, `professor`, `admin`, `superadmin`. O fluxo de login passa por
 `validateSessionAccess` para validar o acesso à academia.
 
+**Head Coach** (responsável pela unidade) **não é um papel no JWT**: é o professor
+gravado em `academies/{id}.headCoachUserId` (um por unidade, nomeado só pelo superadmin
+via `setAcademyHeadCoach`). Ele continua `professor` e ganha, só na própria unidade:
+pendências de todos os professores (aulas não finalizadas, pedidos de presença e o aviso
+de pedido), a aba **Central da unidade** (`SuperadminDashboardView` com `scope="unit"`),
+os ajustes da unidade e o cadastro/edição de professores. Helpers: `headCoach.ts`
+(frontend) e `functions/src/lib/headCoach.ts` (backend). Professor comum não altera
+papel nem unidade do Head Coach.
+
 ### Tempo real
 O estado é sincronizado via listeners do Firestore — funções `subscribeTo*` em
 `services/firebase/data.ts` retornam uma função de *unsubscribe*.

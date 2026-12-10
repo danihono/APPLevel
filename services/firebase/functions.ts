@@ -205,6 +205,9 @@ export const backendFunctions = {
   createAcademy: (payload: CreateAcademyPayload) =>
     callFunction<{ academyId: string; name: string; slug: string }>('createAcademy', payload),
 
+  setAcademyHeadCoach: (payload: { academyId: string; userId: string | null }) =>
+    callFunction<{ academyId: string; headCoachUserId: string | null }>('setAcademyHeadCoach', payload),
+
   createUserWithRole: (payload: CreateUserPayload) =>
     callFunction<{ uid: string; academyId: string; role: AppRole }>('createUserWithRole', payload),
 

@@ -115,6 +115,7 @@ import { UserRole, type UserVideo } from './types';
 import { normalizePersonName } from './utils';
 import { t, getLocale, isAppLanguage, useI18n } from './i18n';
 import { publicAsset } from './publicAsset';
+import { isHeadCoachOf } from './headCoach';
 
 const CalendarView = lazy(() => import('./views/CalendarView'));
 const CompetitionView = lazy(() => import('./views/CompetitionView'));
@@ -1146,6 +1147,17 @@ const App: React.FC = () => {
     }
   }, [activeTab, profile, superadminViewMode]);
 
+  // Head Coach: professor responsavel pela unidade (academies/{id}.headCoachUserId). Ganha a
+  // visao da unidade inteira e a aba Central da unidade. Vide headCoach.ts.
+  const isHeadCoach = isHeadCoachOf(academy, profile);
+
+  useEffect(() => {
+    // A Central da unidade e exclusiva do Head Coach: se ele deixar de ser, volta para o Inicio.
+    if (activeTab === 'unit-central' && profile && academy && !isHeadCoach) {
+      setActiveTab('home');
+    }
+  }, [academy, activeTab, isHeadCoach, profile]);
+
   useEffect(() => {
     if (!profile || profile.role !== 'superadmin' || superadminDirectoryLoading || superadminViewMode !== 'professor') {
       return;
@@ -1516,7 +1528,9 @@ const App: React.FC = () => {
   useEffect(() => {
     // A Central do superadmin (aba 'home') tambem consome as presencas reais da unidade
     // em foco para montar dias/horarios/tendencia e o top frequentadores por periodo.
-    const isSuperadminCentral = profile?.role === 'superadmin' && activeTab === 'home';
+    // A Central da unidade do Head Coach usa o mesmo recorte, so que da propria unidade.
+    const isSuperadminCentral = (profile?.role === 'superadmin' && activeTab === 'home')
+      || activeTab === 'unit-central';
     // A aba Academia usa as mesmas presencas para o ranking da unidade e para a relacao de
     // faltantes (dias sem treinar) que o professor liga para chamar de volta.
     const needsRankingAttendances = activeTab === 'students'
@@ -1965,12 +1979,20 @@ const App: React.FC = () => {
     academyId: string;
     name: string;
     timezone: string;
-    status: 'active' | 'inactive' | 'suspended';
+    status?: 'active' | 'inactive' | 'suspended';
     classCheckinWindowMinutes: number;
     masterBlackLimit: number;
   }) {
     try {
       await updateAcademySettings(payload.academyId, payload);
+    } catch (error) {
+      throw new Error(getErrorMessage(error));
+    }
+  }
+
+  async function handleSetAcademyHeadCoach(payload: { academyId: string; userId: string | null }) {
+    try {
+      await backendFunctions.setAcademyHeadCoach(payload);
     } catch (error) {
       throw new Error(getErrorMessage(error));
     }
@@ -2656,6 +2678,9 @@ const App: React.FC = () => {
   const isStaff =
     viewUserRole === UserRole.PROFESSOR ||
     viewUserRole === UserRole.SUPERADMIN;
+  // Superadmin e Head Coach enxergam as pendencias de todos os professores da unidade
+  // (aulas nao finalizadas, pedidos de presenca); o professor comum, so as proprias.
+  const canSeeWholeUnit = isSuperAdmin || isHeadCoach;
   const isFirstAcademySetup = isSuperAdmin && !superadminDirectoryLoading && allAcademies.length === 0;
   const hasFocusedAcademy = Boolean(selectedAcademyId) && allAcademies.some((entry) => entry.id === selectedAcademyId);
   const needsProfessorVisionUnit = isSuperadminProfessorView && !hasFocusedAcademy;
@@ -2933,6 +2958,7 @@ const App: React.FC = () => {
           onCreateAcademy={handleCreateAcademy}
           onCreateUser={handleCreateUser}
           onUpdateInstructor={handleUpdateInstructor}
+          onSetAcademyHeadCoach={handleSetAcademyHeadCoach}
         />
       );
     }
@@ -2969,7 +2995,8 @@ const App: React.FC = () => {
               attendanceRequests={attendanceRequests}
               graduationRequests={graduationRequests}
               fightVideoSubmissions={fightVideoSubmissions}
-              canReviewAllAttendanceRequests={profile.role === 'superadmin'}
+              canReviewAllAttendanceRequests={canSeeWholeUnit}
+              isHeadCoach={isHeadCoach}
               onNavigateToPending={() => setActiveTab('notifications')}
               onNavigateToInstructors={() => {
                 setManagementFocusSection('overview');
@@ -3001,6 +3028,27 @@ const App: React.FC = () => {
           ) : (
             renderStudentHome()
           );
+      case 'unit-central':
+        // Central da unidade do Head Coach: o mesmo painel do superadmin, travado na unidade dele.
+        return isHeadCoach && academy ? (
+          <SuperadminDashboardView
+            scope="unit"
+            academies={[academy]}
+            allUsers={academyUsers}
+            academy={academy}
+            academyUsers={academyUsers}
+            classes={classes}
+            attendances={rankingAttendances}
+            attendancesError={rankingAttendancesError}
+            focusPeriod={focusPeriod}
+            onFocusPeriodChange={setFocusPeriod}
+            competitions={competitions}
+            selectedAcademyId={academy.id}
+            onEnterAcademy={() => undefined}
+            onClearFocus={() => undefined}
+            onUpdateInstructor={handleUpdateInstructor}
+          />
+        ) : null;
       case 'controle-total':
         return isSuperadminNetworkView ? (
           <ControleTotalView
@@ -3075,6 +3123,7 @@ const App: React.FC = () => {
             userRole={viewUserRole}
             currentUserId={currentUser.id}
             isSuperAdmin={isSuperAdmin}
+            canSeeAllUnitClasses={canSeeWholeUnit}
             currentUserName={currentUserDisplayName}
             currentUserBelt={currentUser.belt}
             currentUserStripes={currentUser.stripes}
@@ -3178,6 +3227,8 @@ const App: React.FC = () => {
             onActivateStudent={handleActivateStudent}
             onAdminSetUserMemberships={isSuperAdmin ? handleAdminSetUserMemberships : undefined}
             onUpdateInstructor={handleUpdateInstructor}
+            isHeadCoach={isHeadCoach}
+            onSetAcademyHeadCoach={isSuperAdmin ? handleSetAcademyHeadCoach : undefined}
           />
         );
       case 'notifications':
@@ -3198,6 +3249,7 @@ const App: React.FC = () => {
             academies={allAcademies}
             selectedAcademyId={selectedAcademyId}
             canActionRequests={canActionRequests}
+            canReviewAllAttendanceRequests={canSeeWholeUnit}
             onSelectAcademy={setSelectedAcademyId}
             onSendNotification={handleSendNotification}
             onUpdateBroadcast={handleUpdateBroadcast}
@@ -3267,6 +3319,7 @@ const App: React.FC = () => {
             user={currentUser}
             progressionRules={resolvedAcademy.progressionRules}
             profile={profile}
+            isHeadCoach={isHeadCoach}
             totalClasses={profile.attendanceCount}
             commitment={profileCommitment}
             academyName={isSuperAdmin ? NETWORK_NAME : resolvedAcademy.name}
@@ -3409,6 +3462,7 @@ const App: React.FC = () => {
           onSetThemeMode={setThemeMode}
           screenOwnsHeader={screenOwnsHeader}
           paletteUsers={paletteUsers}
+          isHeadCoach={isHeadCoach}
           onOpenPerson={(person) => {
             setSelectedAcademyId(person.academyId);
             setSelectedStudentId(person.id);

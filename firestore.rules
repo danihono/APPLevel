@@ -109,11 +109,26 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() || (isAdmin() && sameAcademy(resource.data.academyId));
     }
 
+    // Head Coach: professor marcado em academies/{id}.headCoachUserId (nomeado so pelo
+    // superadmin, via Cloud Function). Ele ajusta a propria unidade, mas nao muda quem e o
+    // Head Coach, o dono, o status, o slug nem as regras de progressao.
+    function isHeadCoachOf(academyDocId) {
+      return isAdmin()
+        && sameAcademy(academyDocId)
+        && resource.data.get('headCoachUserId', '') == request.auth.uid;
+    }
+
     match /academies/{academyDocId} {
       allow read: if signedIn();
       allow create: if isSuperAdmin();
-      allow update: if isSuperAdmin() || (isAdmin() && sameAcademy(academyDocId));
-      allow delete: if isSuperAdmin() || (isAdmin() && sameAcademy(academyDocId));
+      allow update: if isSuperAdmin()
+        || (
+          isHeadCoachOf(academyDocId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'id', 'headCoachUserId', 'ownerUserId', 'status', 'slug', 'progressionRules', 'createdAt'
+          ])
+        );
+      allow delete: if isSuperAdmin();
     }
 
     match /classes/{classId} {

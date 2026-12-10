@@ -162,7 +162,7 @@ interface ScreenDef {
   tab: string;
   label: string;
   overlay?: 'checkin' | 'checkin-link' | 'celebration' | 'loading';
-  variant?: 'black' | 'empty' | 'ranking';
+  variant?: 'black' | 'empty' | 'ranking' | 'head-coach';
   /** Check-in pelo link: forca o resultado (marco de 100 treinos ou um dos erros do backend). */
   checkin?: 'milestone' | 'expired' | 'wrong-class' | 'closed' | 'ended' | 'already' | 'generic';
 }
@@ -207,6 +207,10 @@ const SCREENS: ScreenDef[] = [
   { id: 'prof-avisos', role: 'staff', tab: 'notifications', label: 'Professor · Avisos' },
   { id: 'prof-learning', role: 'staff', tab: 'learning', label: 'Professor · Learning' },
   { id: 'prof-perfil', role: 'staff', tab: 'profile', label: 'Professor · Perfil' },
+  { id: 'hc-inicio', role: 'staff', tab: 'home', label: 'Head Coach · Início', variant: 'head-coach' },
+  { id: 'hc-central', role: 'staff', tab: 'unit-central', label: 'Head Coach · Central da unidade', variant: 'head-coach' },
+  { id: 'hc-calendario', role: 'staff', tab: 'calendar', label: 'Head Coach · Calendário (não finalizadas)', variant: 'head-coach' },
+  { id: 'hc-academia', role: 'staff', tab: 'management', label: 'Head Coach · Academia (ajustes e equipe)', variant: 'head-coach' },
   { id: 'sa-central', role: 'superadmin', tab: 'home', label: 'Superadmin · Central' },
   { id: 'sa-controle', role: 'superadmin', tab: 'controle-total', label: 'Superadmin · Controle Total' },
   { id: 'sa-comunicacao', role: 'superadmin', tab: 'notifications', label: 'Superadmin · Comunicação' },
@@ -467,7 +471,12 @@ const RedesignPreview: React.FC = () => {
   });
 
   const goTab = (tab: string) => {
-    const target = SCREENS.find((entry) => entry.role === screen.role && entry.tab === tab && !entry.overlay && !entry.variant)
+    // Head Coach navega entre as proprias telas (mesmo papel de staff, variante 'head-coach').
+    const headCoachTarget = screen.variant === 'head-coach'
+      ? SCREENS.find((entry) => entry.variant === 'head-coach' && entry.tab === tab)
+      : undefined;
+    const target = headCoachTarget
+      ?? SCREENS.find((entry) => entry.role === screen.role && entry.tab === tab && !entry.overlay && !entry.variant)
       ?? (tab === 'graduation' ? SCREENS.find((entry) => entry.id === 'aluno-evolucao') : undefined);
     if (target) setScreenId(target.id);
   };
@@ -488,6 +497,21 @@ const RedesignPreview: React.FC = () => {
   };
 
   const rosterClasses = [...previewClasses, ...previewHistoryClasses];
+  // Head Coach: o professor da demo e o responsavel pela unidade. Duas aulas ja passadas do
+  // Ricardo ficam sem finalizar para mostrar "Não finalizadas" com as aulas da unidade inteira.
+  const isHeadCoachScreen = screen.variant === 'head-coach';
+  const headCoachAcademy = { ...previewAcademy, headCoachUserId: previewProfessor.id };
+  const unitAcademy = isHeadCoachScreen ? headCoachAcademy : previewAcademy;
+  const unfinishedDemoIds = new Set(
+    previewClasses
+      .filter((lesson) => lesson.professorId !== previewProfessor.id && (lesson.scheduledEnd?.toDate().getTime() ?? 0) < Date.now() - 3_600_000)
+      .sort((left, right) => (right.scheduledStart?.toMillis() ?? 0) - (left.scheduledStart?.toMillis() ?? 0))
+      .slice(0, 2)
+      .map((lesson) => lesson.id),
+  );
+  const unitClasses = isHeadCoachScreen
+    ? staffClasses.map((lesson) => (unfinishedDemoIds.has(lesson.id) && !classStatusById[lesson.id] ? { ...lesson, status: 'scheduled' as const } : lesson))
+    : staffClasses;
   const professors = previewUsers.filter((user) => user.role === 'professor').map((user) => ({ id: user.id, displayName: user.displayName }));
   const toUi = (record: FirestoreEntity<UserRecord>) => toUiUser({ id: record.id, user: record, graduations: [], fights: [] });
   // Demo: o toggle Ativo/Inativo do perfil do aluno muda o status localmente.
@@ -717,6 +741,7 @@ const RedesignPreview: React.FC = () => {
               onAdminUpdateStudentTimeline={saveDelay}
               onAdminUpdateStudentPhoto={saveDelay}
               onUpdateInstructor={saveDelay}
+              onSetAcademyHeadCoach={saveDelay}
             />
           );
         case 'students':
@@ -775,9 +800,10 @@ const RedesignPreview: React.FC = () => {
           <CalendarView
             userRole={UserRole.PROFESSOR}
             currentUserId={professor.id}
+            canSeeAllUnitClasses={isHeadCoachScreen}
             currentUserName={professor.name}
             professors={professors}
-            classes={staffClasses}
+            classes={unitClasses}
             attendances={[]}
             attendanceRequests={previewAttendanceRequests}
             academyStudents={demoUsers.filter((user) => user.role === 'student')}
@@ -824,10 +850,11 @@ const RedesignPreview: React.FC = () => {
         return (
           <ManagementView
             userRole={UserRole.PROFESSOR}
-            academy={previewAcademy}
+            academy={unitAcademy}
+            isHeadCoach={isHeadCoachScreen}
             classes={rosterClasses}
             academyUsers={previewUsers}
-            academies={[previewAcademy]}
+            academies={[unitAcademy]}
             allUsers={previewUsers}
             rankingAttendances={previewAcademyAttendances}
             studentVideoLibraryById={new Map()}
@@ -874,11 +901,32 @@ const RedesignPreview: React.FC = () => {
             viewerRole="professor"
           />
         );
+      case 'unit-central':
+        return (
+          <SuperadminDashboardView
+            scope="unit"
+            academies={[headCoachAcademy]}
+            allUsers={previewUsers}
+            academy={headCoachAcademy}
+            academyUsers={previewUsers}
+            classes={rosterClasses}
+            attendances={previewAcademyAttendances}
+            focusPeriod={saFocusPeriod}
+            onFocusPeriodChange={setSaFocusPeriod}
+            competitions={[]}
+            selectedAcademyId={ACADEMY_ID}
+            onEnterAcademy={() => undefined}
+            onClearFocus={() => undefined}
+            onUpdateInstructor={saveDelay}
+          />
+        );
       default:
         return (
           <StaffDashboardView
             user={professor}
-            academy={previewAcademy}
+            isHeadCoach={isHeadCoachScreen}
+            canReviewAllAttendanceRequests={isHeadCoachScreen}
+            academy={unitAcademy}
             academyUsers={previewUsers}
             classes={previewClasses}
             notifications={previewNotifications}
@@ -1052,6 +1100,7 @@ const RedesignPreview: React.FC = () => {
         activeTab={screen.tab}
         setActiveTab={goTab}
         userRole={screen.role === 'superadmin' ? UserRole.SUPERADMIN : screen.role === 'staff' ? UserRole.PROFESSOR : UserRole.ALUNO}
+        isHeadCoach={isHeadCoachScreen}
         superadminViewMode={screen.role === 'superadmin' ? 'superadmin' : null}
         onSetSuperadminViewMode={screen.role === 'superadmin' ? () => setScreenId('prof-inicio') : undefined}
         superadminAcademies={screen.role === 'superadmin' ? saAcademies.map((entry) => ({ id: entry.id, name: entry.name })) : undefined}

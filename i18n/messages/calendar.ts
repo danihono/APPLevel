@@ -142,4 +142,5 @@ export const calendarMessages: MessageCatalog = {
   "Carregando...": { en: "Loading...", es: "Cargando..." },
   "Nenhum aluno confirmou ainda.": { en: "No student has confirmed yet.", es: "Ningún alumno confirmó todavía." },
   "Renovando QR...": { en: "Renewing QR...", es: "Renovando QR..." },
+  "Nenhuma aula não finalizada na unidade.": { en: "No unfinished classes in the unit.", es: "Ninguna clase sin finalizar en la unidad." },
 };

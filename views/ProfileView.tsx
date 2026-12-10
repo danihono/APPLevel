@@ -57,6 +57,8 @@ interface ProfileViewProps {
   user: User;
   progressionRules?: ProgressionRules | null;
   profile: FirestoreEntity<UserRecord>;
+  /** Head Coach da unidade: o rotulo do papel vira "Head Coach". */
+  isHeadCoach?: boolean;
   totalClasses: number;
   commitment?: CommitmentResult | null;
   academyName?: string;
@@ -104,7 +106,10 @@ type ProfileSection =
   | 'conquistas'
   | 'excluir-conta';
 
-function roleLabel(role: UserRecord['role']) {
+function roleLabel(role: UserRecord['role'], isHeadCoach = false) {
+  if (isHeadCoach && role === 'professor') {
+    return t('Head Coach');
+  }
   switch (role) {
     case 'admin':
       return t('Professor');
@@ -129,6 +134,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   progressionRules,
   profile,
+  isHeadCoach = false,
   totalClasses,
   commitment = null,
   academyName,
@@ -485,7 +491,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
       <span className="rd-profile__idcard-shine" aria-hidden="true" />
       <div className="rd-profile__hero-top">
         <span className="rd-profile__eyebrow">
-          {staff ? `LEVEL · ${roleLabel(profile.role)}` : t('LEVEL · Atleta')}
+          {staff ? `LEVEL · ${roleLabel(profile.role, isHeadCoach)}` : t('LEVEL · Atleta')}
         </span>
         <span className="rd-profile__mark" aria-hidden="true"><i /><i /><i /><i /></span>
       </div>
@@ -522,7 +528,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="rd-profile__who">
           <h2 className="rd-profile__name">{user.name}</h2>
           <p className="rd-profile__team">
-            {academyName || (staff ? 'LEVEL' : t('Academia ativa'))} • {roleLabel(profile.role)}
+            {academyName || (staff ? 'LEVEL' : t('Academia ativa'))} • {roleLabel(profile.role, isHeadCoach)}
           </p>
         </div>
       </div>
@@ -811,7 +817,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                   <div className="app-list">
                     <div className="app-list-card">
                       <p className="text-[11px] uppercase tracking-[0.16em] text-[color:var(--text-soft)]">{t('Função')}</p>
-                      <p className="mt-1 text-sm font-bold">{roleLabel(profile.role)}</p>
+                      <p className="mt-1 text-sm font-bold">{roleLabel(profile.role, isHeadCoach)}</p>
                     </div>
                     <div className="app-list-card">
                       <div className="flex items-center gap-2 text-sm font-bold">
@@ -1087,7 +1093,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="app-list">
                 <div className="app-list-card">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-[color:var(--text-soft)]">{t('Função')}</p>
-                  <p className="mt-1 text-sm font-bold">{roleLabel(profile.role)}</p>
+                  <p className="mt-1 text-sm font-bold">{roleLabel(profile.role, isHeadCoach)}</p>
                 </div>
                 <div className="app-list-card">
                   <div className="flex items-center gap-2 text-sm font-bold">
@@ -1116,7 +1122,7 @@ const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="app-list">
                   <div className="app-list-card">
                     <p className="text-sm font-bold">{t('Permissões')}</p>
-                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">{t('Perfil atual: {role}', { role: roleLabel(profile.role) })}</p>
+                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">{t('Perfil atual: {role}', { role: roleLabel(profile.role, isHeadCoach) })}</p>
                   </div>
                   <div className="app-list-card">
                     <p className="text-sm font-bold">{t('Academia')}</p>

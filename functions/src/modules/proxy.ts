@@ -13,6 +13,7 @@ const ALLOWED_CALLABLES = new Set([
   'submitStudentSignup',
   'requestPasswordReset',
   'createAcademy',
+  'setAcademyHeadCoach',
   'createUserWithRole',
   'assignUserToAcademy',
   'switchActiveAcademy',

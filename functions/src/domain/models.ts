@@ -118,6 +118,9 @@ export interface AcademyDoc {
   name: string;
   slug: string;
   ownerUserId: string;
+  // Head Coach da unidade: o professor responsavel por ela. Fica abaixo do superadmin e
+  // acima dos professores, mas so enxerga esta unidade. null/ausente = sem Head Coach.
+  headCoachUserId?: string | null;
   status: AcademyStatus;
   timezone: string;
   progressionRules: ProgressionRules;

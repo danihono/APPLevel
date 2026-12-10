@@ -53,6 +53,8 @@ interface NotificationsViewProps {
   academies?: Array<FirestoreEntity<AcademyRecord>>;
   selectedAcademyId?: string;
   canActionRequests: boolean;
+  /** Superadmin e Head Coach veem os pedidos de presença de todos os professores da unidade. */
+  canReviewAllAttendanceRequests?: boolean;
   onSelectAcademy?: (academyId: string) => void;
   broadcasts?: Array<FirestoreEntity<NotificationBroadcastRecord>>;
   onSendNotification: (payload: BroadcastComposerSubmit & { academyId?: string }) => Promise<SendBroadcastResult>;
@@ -302,6 +304,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
   academies = [],
   selectedAcademyId = '',
   canActionRequests,
+  canReviewAllAttendanceRequests = false,
   onSelectAcademy,
   broadcasts = [],
   onSendNotification,
@@ -452,7 +455,10 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
 
     const pendingAttendanceRequests = attendanceRequests
       .filter((entry) => entry.status === 'pending')
-      .filter((entry) => isSuperAdmin || userRole !== UserRole.PROFESSOR || entry.professorId === currentUserId)
+      .filter((entry) => isSuperAdmin
+        || canReviewAllAttendanceRequests
+        || userRole !== UserRole.PROFESSOR
+        || entry.professorId === currentUserId)
       .map((entry) => ({
         id: entry.id,
         kind: 'attendance_request' as const,
@@ -488,7 +494,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
 
     return [...pendingJoinRequests, ...pendingAttendanceRequests, ...pendingFightVideoRequests, ...pendingReactivationRequests]
       .sort((left, right) => (right.createdAt?.toMillis?.() ?? 0) - (left.createdAt?.toMillis?.() ?? 0));
-  }, [attendanceRequests, currentUserId, fightVideoSubmissions, isSuperAdmin, joinRequests, reactivationRequests, userRole]);
+  }, [attendanceRequests, canReviewAllAttendanceRequests, currentUserId, fightVideoSubmissions, isSuperAdmin, joinRequests, reactivationRequests, userRole]);
 
   useEffect(() => {
     setExpandedRequestId((current) => (

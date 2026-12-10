@@ -46,6 +46,8 @@ interface StaffDashboardViewProps {
   graduationRequests: Array<FirestoreEntity<GraduationApprovalRequestRecord>>;
   fightVideoSubmissions: Array<FirestoreEntity<FightVideoSubmissionRecord>>;
   canReviewAllAttendanceRequests?: boolean;
+  /** Head Coach da unidade: muda o rotulo do cabecalho de "Professor" para "Head Coach". */
+  isHeadCoach?: boolean;
   onNavigateToPending?: () => void;
   onNavigateToInstructors?: () => void;
   onNavigateToStudents?: () => void;
@@ -332,6 +334,7 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   graduationRequests,
   fightVideoSubmissions,
   canReviewAllAttendanceRequests = false,
+  isHeadCoach = false,
   onNavigateToPending,
   onNavigateToInstructors,
   onNavigateToStudents,
@@ -769,7 +772,7 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
   const firstName = shell.firstName || user.firstName || firstNameOf(user.name);
   const unitLabel = shell.unitLabel || academy.name;
-  const eyebrow = [unitLabel, t('Professor')].filter(Boolean).join(' · ');
+  const eyebrow = [unitLabel, isHeadCoach ? t('Head Coach') : t('Professor')].filter(Boolean).join(' · ');
 
   const renderRsvpRow = (rsvp: FirestoreEntity<ClassRsvpRecord>, note?: string) => (
     <div key={rsvp.id} className="rd-staff__person">

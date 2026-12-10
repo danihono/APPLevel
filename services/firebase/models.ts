@@ -44,6 +44,8 @@ export interface AcademyRecord {
   name: string;
   slug: string;
   ownerUserId: string;
+  /** Head Coach da unidade (professor responsavel). Nomeado so pelo superadmin. */
+  headCoachUserId?: string | null;
   status: 'active' | 'inactive' | 'suspended';
   timezone: string;
   classCheckinWindowMinutes: number;

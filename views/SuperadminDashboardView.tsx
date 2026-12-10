@@ -55,6 +55,12 @@ import {
 import '../components/redesign/superadmin-central.css';
 
 interface SuperadminDashboardViewProps {
+  /**
+   * 'network' (padrao): Central do superadmin, a rede inteira.
+   * 'unit': Central da unidade do Head Coach — travada numa unidade, sem os blocos de rede
+   * (comparar/ranking/radar de academias) e sem a consulta global de participacao.
+   */
+  scope?: 'network' | 'unit';
   academies: Array<FirestoreEntity<AcademyRecord>>;
   allUsers: Array<FirestoreEntity<UserRecord>>;
   academy: FirestoreEntity<AcademyRecord> | null;
@@ -429,6 +435,7 @@ const FocusBarList: React.FC<{
 };
 
 const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
+  scope = 'network',
   academies,
   allUsers,
   academy,
@@ -453,6 +460,7 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
   const [participationRecords, setParticipationRecords] = useState<Array<FirestoreEntity<AttendanceRecord>> | null>(null);
   const [participationError, setParticipationError] = useState(false);
   const participationHour = Math.floor(participationNow / 3_600_000);
+  const isUnitScope = scope === 'unit';
   useEffect(() => {
     const timer = window.setInterval(() => setParticipationNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
@@ -460,12 +468,18 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
   useEffect(() => {
     setParticipationRecords(null);
     setParticipationError(false);
+    // A participacao da rede e uma consulta global de presencas (so o superadmin le). Na
+    // Central da unidade ela nao aparece (so alimenta o resumo e a comparacao de academias).
+    if (isUnitScope) {
+      setParticipationRecords([]);
+      return undefined;
+    }
     return subscribeToRecentParticipation(
       new Date(participationHour * 3_600_000 - PARTICIPATION_WINDOW_MS),
       setParticipationRecords,
       () => setParticipationError(true),
     );
-  }, [participationHour]);
+  }, [isUnitScope, participationHour]);
   const participationByAcademy = useMemo(() => new Map(academies.map((entry) => [
     entry.id,
     calculateRecentParticipation(entry.id, allUsers, participationRecords ?? [], participationNow),
@@ -1136,6 +1150,39 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
     },
   ];
 
+  // Central da unidade: KPIs da propria unidade no lugar dos numeros da rede.
+  const unitKpis = [
+    {
+      key: 'alunos',
+      label: t('Alunos ativos'),
+      value: formatNumber(globalStudents),
+      note: t('{count} usuários', { count: formatNumber(globalUsers) }),
+      icon: Users,
+    },
+    {
+      key: 'liderancas',
+      label: t('Lideranças'),
+      value: formatNumber(globalLeaders),
+      note: t('{count} master black', { count: formatNumber(globalMasterBlack) }),
+      icon: ShieldCheck,
+    },
+    {
+      key: 'presenca',
+      label: t('Presença média'),
+      value: formatNumber(averageAttendance),
+      note: t('Média dos alunos ativos da unidade'),
+      icon: TrendingUp,
+    },
+    {
+      key: 'aulas',
+      label: t('Aulas ao vivo'),
+      value: formatNumber(focusActiveClasses),
+      note: t('{count} aulas agendadas', { count: formatNumber(focusScheduledClasses) }),
+      icon: CalendarDays,
+    },
+  ];
+  const kpiCards = isUnitScope ? unitKpis : desktopKpis;
+
   const outOfFlowAcademies = inactiveAcademies + suspendedAcademies;
   const healthLegend = [
     {
@@ -1381,16 +1428,18 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
 
         {/* Header */}
         <div className="sa-mob-header">
-          <div className="sa-mob-header__avatar">SA</div>
+          <div className="sa-mob-header__avatar">{isUnitScope ? 'HC' : 'SA'}</div>
           <div className="sa-mob-header__copy">
-            <p className="sa-mob-header__eyebrow">{t('Superadmin')}</p>
+            <p className="sa-mob-header__eyebrow">{isUnitScope ? t('Head Coach') : t('Superadmin')}</p>
             <h1 className="sa-mob-header__title">
               {focusAcademyRow ? focusAcademyRow.name : t('Rede inteira')}
             </h1>
           </div>
           <div className="sa-mob-status-pill">
             <span className="sa-mob-status-pill__dot" />
-            {t('Leitura consolidada · {count} academias', { count: formatNumber(totalAcademies) })}
+            {isUnitScope
+              ? t('Central da sua unidade')
+              : t('Leitura consolidada · {count} academias', { count: formatNumber(totalAcademies) })}
           </div>
         </div>
 
@@ -1525,116 +1574,124 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
           </>
         ) : null}
 
-        {/* KPI 2×2 */}
-        <div className="sa-mob-kpi-grid">
-          <div className="sa-mob-kpi-tile">
-            <p className="sa-mob-kpi-tile__label">{t('Academias')}</p>
-            <p className="sa-mob-kpi-tile__value">{formatNumber(totalAcademies)}</p>
-            <p className="sa-mob-kpi-tile__sublabel">{t('{count} ativas', { count: formatNumber(activeAcademies) })}</p>
+        {!isUnitScope ? (
+          <>
+          {/* KPI 2×2 */}
+          <div className="sa-mob-kpi-grid">
+            <div className="sa-mob-kpi-tile">
+              <p className="sa-mob-kpi-tile__label">{t('Academias')}</p>
+              <p className="sa-mob-kpi-tile__value">{formatNumber(totalAcademies)}</p>
+              <p className="sa-mob-kpi-tile__sublabel">{t('{count} ativas', { count: formatNumber(activeAcademies) })}</p>
+            </div>
+            <div className={`sa-mob-kpi-tile ${academiesInAttention > 0 ? 'sa-mob-kpi-tile--danger' : ''}`}>
+              <p className="sa-mob-kpi-tile__label">{t('Em atenção')}</p>
+              <p className="sa-mob-kpi-tile__value">{formatNumber(academiesInAttention)}</p>
+              <p className="sa-mob-kpi-tile__sublabel">{t('academias')}</p>
+            </div>
+            <div className="sa-mob-kpi-tile">
+              <p className="sa-mob-kpi-tile__label">{t('Alunos ativos')}</p>
+              <p className="sa-mob-kpi-tile__value">{formatNumber(globalStudents)}</p>
+              <p className="sa-mob-kpi-tile__sublabel">{t('{count} usuários', { count: formatNumber(globalUsers) })}</p>
+            </div>
+            <div className="sa-mob-kpi-tile">
+              <p className="sa-mob-kpi-tile__label">{t('Lideranças')}</p>
+              <p className="sa-mob-kpi-tile__value">{formatNumber(globalLeaders)}</p>
+              <p className="sa-mob-kpi-tile__sublabel">{t('{count} master black', { count: formatNumber(globalMasterBlack) })}</p>
+            </div>
           </div>
-          <div className={`sa-mob-kpi-tile ${academiesInAttention > 0 ? 'sa-mob-kpi-tile--danger' : ''}`}>
-            <p className="sa-mob-kpi-tile__label">{t('Em atenção')}</p>
-            <p className="sa-mob-kpi-tile__value">{formatNumber(academiesInAttention)}</p>
-            <p className="sa-mob-kpi-tile__sublabel">{t('academias')}</p>
-          </div>
-          <div className="sa-mob-kpi-tile">
-            <p className="sa-mob-kpi-tile__label">{t('Alunos ativos')}</p>
-            <p className="sa-mob-kpi-tile__value">{formatNumber(globalStudents)}</p>
-            <p className="sa-mob-kpi-tile__sublabel">{t('{count} usuários', { count: formatNumber(globalUsers) })}</p>
-          </div>
-          <div className="sa-mob-kpi-tile">
-            <p className="sa-mob-kpi-tile__label">{t('Lideranças')}</p>
-            <p className="sa-mob-kpi-tile__value">{formatNumber(globalLeaders)}</p>
-            <p className="sa-mob-kpi-tile__sublabel">{t('{count} master black', { count: formatNumber(globalMasterBlack) })}</p>
-          </div>
-        </div>
 
-        {/* Hero dark — cobertura da rede */}
-        <div className="sa-mob-health-card">
-          <div className="sa-mob-health-card__left">
-            <p className="sa-mob-health-card__percent">{activeShare}%</p>
-            <p className="sa-mob-health-card__label">{t('Cobertura ativa')}</p>
-            <p className="sa-mob-health-card__sub">
-              {t('{active} de {total} academias', { active: formatNumber(activeAcademies), total: formatNumber(totalAcademies) })}
-            </p>
+          {/* Hero dark — cobertura da rede */}
+          <div className="sa-mob-health-card">
+            <div className="sa-mob-health-card__left">
+              <p className="sa-mob-health-card__percent">{activeShare}%</p>
+              <p className="sa-mob-health-card__label">{t('Cobertura ativa')}</p>
+              <p className="sa-mob-health-card__sub">
+                {t('{active} de {total} academias', { active: formatNumber(activeAcademies), total: formatNumber(totalAcademies) })}
+              </p>
+            </div>
+            <div className="sa-mob-health-card__ring">
+              <svg viewBox="0 0 80 80" aria-hidden="true" className="sa-mob-ring-svg">
+                <circle cx="40" cy="40" r="32" className="sa-mob-ring-track" />
+                <circle
+                  cx="40" cy="40" r="32"
+                  className="sa-mob-ring-progress"
+                  style={{ strokeDashoffset: 201 - (activeShare / 100) * 201 }}
+                />
+              </svg>
+            </div>
           </div>
-          <div className="sa-mob-health-card__ring">
-            <svg viewBox="0 0 80 80" aria-hidden="true" className="sa-mob-ring-svg">
-              <circle cx="40" cy="40" r="32" className="sa-mob-ring-track" />
-              <circle
-                cx="40" cy="40" r="32"
-                className="sa-mob-ring-progress"
-                style={{ strokeDashoffset: 201 - (activeShare / 100) * 201 }}
-              />
-            </svg>
-          </div>
-        </div>
 
-        {/* Radar de atenção — condicional */}
-        {attentionRows.length > 0 && (
-          <div className="sa-mob-section">
-            <p className="sa-mob-section__label">{t('Radar de atenção')}</p>
-            <div className="sa-mob-alert-list">
-              {attentionRows.map((academyRow) => (
-                <div key={academyRow.id} className="sa-mob-alert-item">
-                  <div className="sa-mob-alert-item__body">
-                    <p className="sa-mob-alert-item__name">{academyRow.name}</p>
-                    <p className="sa-mob-alert-item__desc">
-                      {academyRow.attentionReasons[0]}
-                      {academyRow.attentionReasons.length > 1
-                        ? ` +${t('{count} sinal', { count: academyRow.attentionReasons.length - 1 })}`
-                        : ''}
-                    </p>
+          {/* Radar de atenção — condicional */}
+          {attentionRows.length > 0 && (
+            <div className="sa-mob-section">
+              <p className="sa-mob-section__label">{t('Radar de atenção')}</p>
+              <div className="sa-mob-alert-list">
+                {attentionRows.map((academyRow) => (
+                  <div key={academyRow.id} className="sa-mob-alert-item">
+                    <div className="sa-mob-alert-item__body">
+                      <p className="sa-mob-alert-item__name">{academyRow.name}</p>
+                      <p className="sa-mob-alert-item__desc">
+                        {academyRow.attentionReasons[0]}
+                        {academyRow.attentionReasons.length > 1
+                          ? ` +${t('{count} sinal', { count: academyRow.attentionReasons.length - 1 })}`
+                          : ''}
+                      </p>
+                    </div>
+                    <span className="sa-mob-alert-badge">
+                      {formatNumber(academyRow.attentionReasons.length)}
+                    </span>
                   </div>
-                  <span className="sa-mob-alert-badge">
-                    {formatNumber(academyRow.attentionReasons.length)}
+                ))}
+              </div>
+            </div>
+          )}
+          </>
+        ) : null}
+
+        <DailyTrainingChart data={dailyTraining} />
+
+        {!isUnitScope ? (
+          <>
+          {/* Lista de academias */}
+          <div className="sa-mob-section">
+            <p className="sa-mob-section__label">{t('Academias da rede')}</p>
+            <div className="sa-mob-academy-list">
+              {filteredRows.map((academyRow) => (
+                <div
+                  key={academyRow.id}
+                  className="sa-mob-academy-row"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onEnterAcademy(academyRow.id)}
+                >
+                  <span className={`sa-mob-dot ${academyRow.status === 'active' ? 'sa-mob-dot--active' : 'sa-mob-dot--risk'}`} />
+                  <div className="sa-mob-academy-row__body">
+                    <p className="sa-mob-academy-row__name">{academyRow.name}</p>
+                  </div>
+                  <span className="sa-mob-academy-row__meta">
+                    {t('{count} alunos', { count: formatNumber(academyRow.activeStudents) })}
                   </span>
+                  <span className="sa-mob-academy-row__chevron" aria-hidden="true">›</span>
                 </div>
               ))}
             </div>
           </div>
-        )}
 
-        <DailyTrainingChart data={dailyTraining} />
-
-        {/* Lista de academias */}
-        <div className="sa-mob-section">
-          <p className="sa-mob-section__label">{t('Academias da rede')}</p>
-          <div className="sa-mob-academy-list">
-            {filteredRows.map((academyRow) => (
-              <div
-                key={academyRow.id}
-                className="sa-mob-academy-row"
-                role="button"
-                tabIndex={0}
-                onClick={() => onEnterAcademy(academyRow.id)}
-              >
-                <span className={`sa-mob-dot ${academyRow.status === 'active' ? 'sa-mob-dot--active' : 'sa-mob-dot--risk'}`} />
-                <div className="sa-mob-academy-row__body">
-                  <p className="sa-mob-academy-row__name">{academyRow.name}</p>
+          {/* Faixas da base ativa */}
+          <div className="sa-mob-section">
+            <p className="sa-mob-section__label">{t('Faixas da base ativa')}</p>
+            <div className="sa-mob-belt-grid">
+              {beltBreakdown.map((entry) => (
+                <div key={entry.key} className="sa-mob-belt-item">
+                  <span className="sa-mob-belt-dot" style={{ backgroundColor: entry.color }} />
+                  <strong className="sa-mob-belt-count">{formatNumber(entry.total)}</strong>
+                  <p className="sa-mob-belt-name">{entry.label}</p>
                 </div>
-                <span className="sa-mob-academy-row__meta">
-                  {t('{count} alunos', { count: formatNumber(academyRow.activeStudents) })}
-                </span>
-                <span className="sa-mob-academy-row__chevron" aria-hidden="true">›</span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-
-        {/* Faixas da base ativa */}
-        <div className="sa-mob-section">
-          <p className="sa-mob-section__label">{t('Faixas da base ativa')}</p>
-          <div className="sa-mob-belt-grid">
-            {beltBreakdown.map((entry) => (
-              <div key={entry.key} className="sa-mob-belt-item">
-                <span className="sa-mob-belt-dot" style={{ backgroundColor: entry.color }} />
-                <strong className="sa-mob-belt-count">{formatNumber(entry.total)}</strong>
-                <p className="sa-mob-belt-name">{entry.label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+          </>
+        ) : null}
 
       </div>
 
@@ -1642,20 +1699,24 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
       <div className="superadmin-desktop sa-x">
         <header className="sa-desk-header sa-x-toolbar">
           <p className="sa-x-toolbar__lead">
-            <strong>{t('Visão geral')}</strong> · {t('Acompanhe o desempenho da sua rede em tempo real.')}
+            <strong>{t('Visão geral')}</strong> · {isUnitScope
+              ? t('Acompanhe o desempenho da sua unidade em tempo real.')
+              : t('Acompanhe o desempenho da sua rede em tempo real.')}
           </p>
           <div className="sa-desk-header__actions">
             <div className="sa-date-pill">
               <CalendarDays size={16} />
               <span>{monthRangeLabel}</span>
             </div>
-            <button type="button" className="sa-x-iconbtn" onClick={() => setCustomizeOpen(true)} aria-label={t('Personalizar painel')} title={t('Personalizar painel')}>
-              <SlidersHorizontal size={18} aria-hidden="true" />
-            </button>
+            {!isUnitScope ? (
+              <button type="button" className="sa-x-iconbtn" onClick={() => setCustomizeOpen(true)} aria-label={t('Personalizar painel')} title={t('Personalizar painel')}>
+                <SlidersHorizontal size={18} aria-hidden="true" />
+              </button>
+            ) : null}
             <button type="button" className="sa-x-iconbtn" onClick={toggleTv} aria-label={tvMode ? t('Sair do modo TV') : t('Modo TV')} title={tvMode ? t('Sair do modo TV') : t('Modo TV')}>
               {tvMode ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
             </button>
-            {focusAcademyRow ? (
+            {focusAcademyRow && !isUnitScope ? (
               <button type="button" onClick={onClearFocus} className="sa-clear-focus">
                 {t('Ver rede inteira')}
               </button>
@@ -1663,9 +1724,9 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
           </div>
         </header>
 
-        <div className="sa-x-page">
+        <div className={`sa-x-page${isUnitScope ? ' sa-x-page--solo' : ''}`}>
           <div className="sa-x-main">
-            {isBlockOn('insight') ? (
+            {!isUnitScope && isBlockOn('insight') ? (
               <div className="sa-x-notv">
                 <SaInsight onRadar={radarRows.length ? () => document.getElementById('sa-radar')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) : undefined}>
                   {totalAcademies === 0
@@ -1693,8 +1754,8 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
               </div>
             ) : null}
 
-            <div className="sa-kpi-row">
-              {desktopKpis.map((kpi) => {
+            <div className={`sa-kpi-row${isUnitScope ? ' sa-kpi-row--four' : ''}`}>
+              {kpiCards.map((kpi) => {
                 const KpiIcon = kpi.icon;
                 return (
                   <article key={kpi.key} className="sa-kpi-card">
@@ -1709,20 +1770,23 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                   </article>
                 );
               })}
-              <article className={`sa-kpi-card sa-kpi-card--alert ${academiesInAttention > 0 ? 'is-active' : ''}`}>
-                <span className="sa-kpi-card__icon">
-                  <AlertTriangle size={20} />
-                </span>
-                <div className="sa-kpi-card__body">
-                  <p className="sa-kpi-card__label">{t('Atenção')}</p>
-                  <p className="sa-kpi-card__value">{formatNumber(academiesInAttention)}</p>
-                  <p className="sa-kpi-card__note">{t('Requerem atenção')}</p>
-                </div>
-              </article>
+              {!isUnitScope ? (
+                <article className={`sa-kpi-card sa-kpi-card--alert ${academiesInAttention > 0 ? 'is-active' : ''}`}>
+                  <span className="sa-kpi-card__icon">
+                    <AlertTriangle size={20} />
+                  </span>
+                  <div className="sa-kpi-card__body">
+                    <p className="sa-kpi-card__label">{t('Atenção')}</p>
+                    <p className="sa-kpi-card__value">{formatNumber(academiesInAttention)}</p>
+                    <p className="sa-kpi-card__note">{t('Requerem atenção')}</p>
+                  </div>
+                </article>
+              ) : null}
             </div>
 
-            <div className="sa-x-row sa-x-row--chart">
+            <div className={`sa-x-row ${isUnitScope ? 'sa-x-row--solo' : 'sa-x-row--chart'}`}>
               <DailyTrainingChart data={dailyTraining} />
+              {!isUnitScope ? (
               <div className="sa-x-notv">
                 <SaFocusSpotlight
                   focus={focusAcademyRow ? {
@@ -1742,14 +1806,16 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                   onClear={onClearFocus}
                 />
               </div>
+              ) : null}
             </div>
 
-            {isBlockOn('radar') ? (
+            {!isUnitScope && isBlockOn('radar') ? (
               <div className="sa-x-notv">
                 <SaRadar rows={radarRows} sectionId="sa-radar" onOpen={onEnterAcademy} />
               </div>
             ) : null}
 
+            {!isUnitScope ? (
             <div className="sa-x-row sa-x-row--even">
               {isBlockOn('activity') ? (
                 <article className="sa-card">
@@ -1805,9 +1871,10 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 </article>
               ) : null}
             </div>
+            ) : null}
 
-            <div className="sa-x-row sa-x-row--even sa-x-notv">
-              {isBlockOn('belts') ? (
+            <div className={`sa-x-row ${isUnitScope ? 'sa-x-row--solo' : 'sa-x-row--even'} sa-x-notv`}>
+              {!isUnitScope && isBlockOn('belts') ? (
                 <article className="sa-card">
                   <div className="sa-card__head">
                     <h3 className="sa-card__title">{t('Distribuição por faixa')}</h3>
@@ -1834,11 +1901,12 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 </article>
               ) : null}
 
-              {isBlockOn('students') ? (
+              {isUnitScope || isBlockOn('students') ? (
                 <SaStudentHealth active={studentHealth.active} risk={studentHealth.risk} inactive={studentHealth.inactive} people={studentHealth.people} />
               ) : null}
             </div>
 
+            {!isUnitScope ? (
             <div className="sa-x-row sa-x-row--even">
               {isBlockOn('ranking') ? (
                 <article className="sa-card">
@@ -1875,8 +1943,9 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 <div className="sa-x-notv"><SaAchievements items={achievements} /></div>
               ) : null}
             </div>
+            ) : null}
 
-            {isBlockOn('compare') ? (
+            {!isUnitScope && isBlockOn('compare') ? (
               <article className="sa-card sa-x-notv">
                 <div className="sa-card__head">
                   <h3 className="sa-card__title">{t('Comparar academias')}</h3>
@@ -2032,7 +2101,9 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                           <p className="text-sm font-bold">{instructor.displayName}</p>
                           <p className="text-xs text-[color:var(--text-soft)]">{instructor.email}</p>
                         </div>
-                        <span className="app-badge app-badge--gold">{t('Instrutor')}</span>
+                        <span className="app-badge app-badge--gold">
+                          {academy?.headCoachUserId === instructor.id && instructor.role === 'professor' ? t('Head Coach') : t('Instrutor')}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -2271,7 +2342,7 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
         ) : null}
           </div>
 
-          {isBlockOn('side') ? (
+          {!isUnitScope && isBlockOn('side') ? (
             <div className="sa-x-sidewrap sa-x-notv">
               <SaSidePanel
                 userName={shell.firstName}

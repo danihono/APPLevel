@@ -55,6 +55,8 @@ interface CalendarViewProps {
   userRole?: UserRole;
   currentUserId: string;
   isSuperAdmin?: boolean;
+  /** Superadmin e Head Coach: "Não finalizadas" lista as aulas de todos os professores da unidade. */
+  canSeeAllUnitClasses?: boolean;
   currentUserName: string;
   currentUserBelt?: string;
   currentUserStripes?: number;
@@ -816,6 +818,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   userRole,
   currentUserId,
   isSuperAdmin: isSuperAdminProp,
+  canSeeAllUnitClasses: canSeeAllUnitClassesProp,
   currentUserName,
   currentUserBelt,
   currentUserStripes,
@@ -844,6 +847,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   const isStaff = userRole === UserRole.PROFESSOR || userRole === UserRole.SUPERADMIN;
   const shell = useRedesignShell();
   const isSuperAdmin = isSuperAdminProp ?? userRole === UserRole.SUPERADMIN;
+  const canSeeAllUnitClasses = canSeeAllUnitClassesProp ?? isSuperAdmin;
   const today = useMemo(() => stripDate(new Date()), []);
   const [isCompactMonthGrid, setIsCompactMonthGrid] = useState(
     () => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 719px)').matches : false),
@@ -1221,8 +1225,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({
 
       return [...classes]
         .filter((entry) => {
-          // Superadmin vê todas as aulas da academia; professor só as próprias
-          if (!isSuperAdmin && !isMyClass(entry)) {
+          // Superadmin e Head Coach veem todas as aulas da unidade; professor só as próprias
+          if (!canSeeAllUnitClasses && !isMyClass(entry)) {
             return false;
           }
 
@@ -1246,7 +1250,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
         })
         .sort(sortClasses);
     },
-    [classes, filterProfessor, normalizedFilterProfessorName, filterTatame, filterType, isMyClass, isStaff, isSuperAdmin, nowMs],
+    [canSeeAllUnitClasses, classes, filterProfessor, normalizedFilterProfessorName, filterTatame, filterType, isMyClass, isStaff, nowMs],
   );
 
   const classesByDay = useMemo(() => {
@@ -1526,7 +1530,9 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   const todayEmptyMessage = isMineView
     ? (hasNoOwnClasses ? noOwnClassesMessage : t('Você não tem aulas programadas para hoje.'))
     : t('Nenhuma aula programada para hoje.');
-  const unfinishedEmptyMessage = t('Nenhuma aula não finalizada para você.');
+  const unfinishedEmptyMessage = canSeeAllUnitClasses
+    ? t('Nenhuma aula não finalizada na unidade.')
+    : t('Nenhuma aula não finalizada para você.');
 
   async function runClassAction(
     classId: string,
@@ -2257,7 +2263,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
 
       <section className="calendar-mobile__day-section">
         <p className="calendar-mobile__day-note">
-          {isSuperAdmin
+          {canSeeAllUnitClasses
             ? t('Aulas da academia que já passaram do horário e ainda estão agendadas ou ativas.')
             : t('Aulas suas que já passaram do horário e ainda estão agendadas ou ativas.')}
         </p>
@@ -2666,7 +2672,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                 {t('Aulas pendentes')}
               </h2>
               <p className="app-section-copy mt-4">
-                {isSuperAdmin
+                {canSeeAllUnitClasses
                   ? t('Aulas da academia que já passaram do horário e ainda estão agendadas ou ativas.')
                   : t('Aulas suas que já passaram do horário e ainda estão agendadas ou ativas.')}
               </p>

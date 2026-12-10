@@ -35,4 +35,7 @@ export const layoutMessages: MessageCatalog = {
   "Navegação principal": { en: "Main navigation", es: "Navegación principal" },
   "Visão atual": { en: "Current view", es: "Vista actual" },
   "Selecionar unidade em foco": { en: "Select unit in focus", es: "Seleccionar unidad en foco" },
+  "Head Coach": { en: "Head Coach", es: "Head Coach" },
+  "Central da unidade": { en: "Unit hub", es: "Central de la unidad" },
+  "Visão geral da sua unidade: frequência, aulas, professores e alunos.": { en: "Overview of your unit: attendance, classes, instructors and students.", es: "Visión general de tu unidad: asistencia, clases, profesores y alumnos." },
 };

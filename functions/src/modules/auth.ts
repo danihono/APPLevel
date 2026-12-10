@@ -18,6 +18,7 @@ import { MAX_BLACK_BELT_DEGREE, resolveBlackBeltDegree } from '../lib/blackBelt'
 import { findSingleByFields, getRequestContext, getUserDoc } from '../lib/context';
 import { assertCondition } from '../lib/errors';
 import { auth, db, storage } from '../lib/firebase';
+import { assertNotProtectedHeadCoach, assertSuperadminOrHeadCoach } from '../lib/headCoach';
 import {
   isValidTimeZone,
   optionalBoolean,
@@ -802,8 +803,50 @@ export const createAcademy = onCall(callableOptions, async (request) => {
   };
 });
 
+// Nomeia (ou remove) o Head Coach da unidade: o professor responsavel por ela. So o
+// superadmin decide. Um por unidade — o campo unico no documento da academia garante isso.
+export const setAcademyHeadCoach = onCall(callableOptions, async (request) => {
+  await getRequestContext(request, 'superadmin');
+  const academyId = requiredString(request.data, 'academyId');
+  const rawUserId = (request.data as { userId?: unknown } | null)?.userId;
+  const userId = typeof rawUserId === 'string' && rawUserId.trim().length > 0 ? rawUserId.trim() : null;
+
+  await assertAcademyExists(academyId);
+
+  if (userId) {
+    const headCoach = await getUserDoc(userId);
+    assertCondition(
+      normalizeManagedRole(headCoach.role) === 'professor',
+      'failed-precondition',
+      'O Head Coach precisa ser um professor.',
+    );
+    assertCondition(
+      headCoach.academyId === academyId,
+      'failed-precondition',
+      'O Head Coach precisa ser professor desta unidade.',
+    );
+    assertCondition(
+      headCoach.status === 'active',
+      'failed-precondition',
+      'O Head Coach precisa estar com o acesso ativo.',
+    );
+  }
+
+  await db.collection(COLLECTIONS.academies).doc(academyId).update({
+    headCoachUserId: userId,
+    updatedAt: Timestamp.now(),
+  });
+
+  return {
+    academyId,
+    headCoachUserId: userId,
+  };
+});
+
 export const createUserWithRole = onCall(callableOptions, async (request) => {
-  const actor = await getRequestContext(request, 'superadmin');
+  // Superadmin cria qualquer staff; o Head Coach so cadastra professores na propria unidade.
+  const actor = await getRequestContext(request, 'professor');
+  const isSuperadminActor = actor.role === 'superadmin';
   const firstName = requiredString(request.data, 'firstName');
   const lastName = requiredString(request.data, 'lastName');
   const email = normalizeEmail(requiredString(request.data, 'email'));
@@ -811,8 +854,19 @@ export const createUserWithRole = onCall(callableOptions, async (request) => {
   const requestedRole = requiredString(request.data, 'role') as Role;
   const academyId = normalizeScopedAcademyId(
     requestedRole,
-    optionalString(request.data, 'academyId') ?? actor.academyId,
+    isSuperadminActor
+      ? (optionalString(request.data, 'academyId') ?? actor.academyId)
+      : actor.academyId,
   );
+
+  if (!isSuperadminActor) {
+    assertCondition(
+      requestedRole === 'professor',
+      'permission-denied',
+      'O Head Coach so pode cadastrar professores.',
+    );
+    await assertSuperadminOrHeadCoach(actor, academyId);
+  }
   const phone = optionalString(request.data, 'phone');
   const cpf = optionalString(request.data, 'cpf');
   const birthDate = optionalString(request.data, 'birthDate');
@@ -1065,6 +1119,7 @@ export const assignUserToAcademy = onCall(callableOptions, async (request) => {
     'failed-precondition',
     'Superadmin nao pode ser vinculado a uma unidade.',
   );
+  await assertNotProtectedHeadCoach(actor, targetUserId, targetUser.academyId);
   await assertAcademyExists(academyId);
 
   await db.collection(COLLECTIONS.users).doc(targetUserId).update({
@@ -1102,6 +1157,7 @@ export const setUserRole = onCall(callableOptions, async (request) => {
     'permission-denied',
     'Professor so pode alterar perfis da propria unidade.',
   );
+  await assertNotProtectedHeadCoach(actor, targetUserId, targetUser.academyId);
   const academyId = normalizeScopedAcademyId(role, targetUser.academyId);
   assertCondition(
     role === 'superadmin' || academyId.length > 0,
@@ -1797,7 +1853,8 @@ export const reactivateStudent = onCall(callableOptions, async (request) => {
 });
 
 export const adminUpdateInstructorProfile = onCall(callableOptions, async (request) => {
-  await getRequestContext(request, 'superadmin');
+  // Superadmin edita qualquer instrutor; o Head Coach edita os professores da propria unidade.
+  const actor = await getRequestContext(request, 'professor');
 
   const targetUserId = requiredString(request.data, 'userId');
   const targetUser = await getUserDoc(targetUserId);
@@ -1807,6 +1864,14 @@ export const adminUpdateInstructorProfile = onCall(callableOptions, async (reque
     'invalid-argument',
     'Esta funcao so edita perfis de instrutores.',
   );
+  if (actor.role !== 'superadmin') {
+    assertCondition(
+      targetUser.role === 'professor' && targetUser.academyId === actor.academyId,
+      'permission-denied',
+      'O Head Coach so edita professores da propria unidade.',
+    );
+    await assertSuperadminOrHeadCoach(actor, actor.academyId);
+  }
 
   const firstName = optionalString(request.data, 'firstName') ?? targetUser.firstName;
   const lastName = optionalString(request.data, 'lastName') ?? targetUser.lastName;

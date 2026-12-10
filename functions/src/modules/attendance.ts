@@ -13,6 +13,7 @@ import {
 import { getRequestContext, getUserDoc } from '../lib/context';
 import { assertCondition } from '../lib/errors';
 import { db } from '../lib/firebase';
+import { getAcademyHeadCoachId } from '../lib/headCoach';
 import { optionalString, requiredString } from '../lib/payload';
 import { hashQrToken } from '../lib/security';
 import {
@@ -349,7 +350,13 @@ export const submitAttendanceRequest = onCall(callableOptions, async (request) =
 
   await requestRef.set(attendanceRequest);
 
-  const recipients = [classData.professorId, ...(await listSuperadminIds())];
+  // O Head Coach da unidade tambem recebe: ele acompanha os pedidos de todos os professores.
+  const headCoachUserId = await getAcademyHeadCoachId(classData.academyId);
+  const recipients = [
+    classData.professorId,
+    ...(headCoachUserId ? [headCoachUserId] : []),
+    ...(await listSuperadminIds()),
+  ];
   await notifyRecipients({
     academyId: classData.academyId,
     recipientUserIds: recipients,

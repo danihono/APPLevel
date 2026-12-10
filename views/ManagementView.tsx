@@ -33,10 +33,15 @@ interface ManagementViewProps {
     academyId: string;
     name: string;
     timezone: string;
-    status: 'active' | 'inactive' | 'suspended';
+    /** Ausente = nao altera. So o superadmin muda o status da unidade. */
+    status?: 'active' | 'inactive' | 'suspended';
     classCheckinWindowMinutes: number;
     masterBlackLimit: number;
   }) => Promise<void>;
+  /** Head Coach da unidade (professor responsavel): ganha ajustes da unidade e gestao da equipe. */
+  isHeadCoach?: boolean;
+  /** Superadmin nomeia/remove o Head Coach da unidade em foco. */
+  onSetAcademyHeadCoach?: (payload: { academyId: string; userId: string | null }) => Promise<void>;
   onCreateAcademy: (payload: {
     name: string;
     slug?: string;
@@ -186,6 +191,13 @@ function roleTagLabel(role: UserRecord['role']) {
   }
 }
 
+function isUnitHeadCoach(
+  entry: FirestoreEntity<UserRecord>,
+  academy: { headCoachUserId?: string | null } | null | undefined,
+) {
+  return entry.role === 'professor' && !!academy?.headCoachUserId && academy.headCoachUserId === entry.id;
+}
+
 function getInitial(name: string) {
   return name.trim().charAt(0).toUpperCase() || 'A';
 }
@@ -221,9 +233,13 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   onActivateStudent,
   onAdminSetUserMemberships,
   onUpdateInstructor,
+  isHeadCoach = false,
+  onSetAcademyHeadCoach,
 }) => {
   const canManage = userRole === UserRole.PROFESSOR || userRole === UserRole.SUPERADMIN;
   const isSuperAdmin = userRole === UserRole.SUPERADMIN;
+  // Head Coach: professor responsavel pela unidade. Ajusta a unidade e cuida da equipe dela.
+  const actsAsHeadCoach = !isSuperAdmin && isHeadCoach;
   const focusedAcademy = useMemo(() => {
     if (!isSuperAdmin) {
       return academy;
@@ -270,6 +286,10 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     [studentRosterUsers],
   );
   const activeClasses = classes.filter((entry) => entry.status === 'active').length;
+  // So professores ativos da propria unidade podem ser Head Coach (o backend confere o mesmo).
+  const headCoachCandidates = managedUsers
+    .filter((entry) => entry.role === 'professor' && entry.status === 'active')
+    .sort((left, right) => left.displayName.localeCompare(right.displayName, 'pt-BR'));
   const sortedInstructors = useMemo(() => (
     [...instructors].sort((left, right) => {
       const roleOrder: Record<UserRecord['role'], number> = {
@@ -284,9 +304,14 @@ const ManagementView: React.FC<ManagementViewProps> = ({
         return orderDiff;
       }
 
+      const headCoachDiff = Number(isUnitHeadCoach(right, managedAcademy)) - Number(isUnitHeadCoach(left, managedAcademy));
+      if (headCoachDiff !== 0) {
+        return headCoachDiff;
+      }
+
       return left.displayName.localeCompare(right.displayName, 'pt-BR');
     })
-  ), [instructors]);
+  ), [instructors, managedAcademy]);
   const masterBlackSectionRef = useRef<HTMLElement | null>(null);
 
   const confirm = useConfirm();
@@ -295,6 +320,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   const [academyStatus, setAcademyStatus] = useState<'active' | 'inactive' | 'suspended'>(managedAcademy.status);
   const [checkinWindow, setCheckinWindow] = useState(managedAcademy.classCheckinWindowMinutes);
   const [masterBlackLimit, setMasterBlackLimit] = useState(managedAcademy.masterBlackLimit ?? 1);
+  const [headCoachSelection, setHeadCoachSelection] = useState(managedAcademy.headCoachUserId ?? '');
   const [academyBusy, setAcademyBusy] = useState(false);
   const [academyFeedback, setAcademyFeedback] = useState('');
   const [academyError, setAcademyError] = useState('');
@@ -328,6 +354,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     setAcademyStatus(managedAcademy.status);
     setCheckinWindow(managedAcademy.classCheckinWindowMinutes);
     setMasterBlackLimit(managedAcademy.masterBlackLimit ?? 1);
+    setHeadCoachSelection(managedAcademy.headCoachUserId ?? '');
   }, [managedAcademy]);
 
   useEffect(() => {
@@ -421,10 +448,14 @@ const ManagementView: React.FC<ManagementViewProps> = ({
         academyId: managedAcademy.id,
         name: academyName,
         timezone: academyTimezone,
-        status: academyStatus,
+        ...(isSuperAdmin ? { status: academyStatus } : {}),
         classCheckinWindowMinutes: checkinWindow,
         masterBlackLimit,
       });
+      const nextHeadCoachId = headCoachSelection || null;
+      if (isSuperAdmin && onSetAcademyHeadCoach && nextHeadCoachId !== (managedAcademy.headCoachUserId ?? null)) {
+        await onSetAcademyHeadCoach({ academyId: managedAcademy.id, userId: nextHeadCoachId });
+      }
       setAcademyFeedback(t('Academia atualizada com sucesso.'));
     } catch (submitError) {
       setAcademyError(submitError instanceof Error ? submitError.message : t('Não foi possível salvar a academia.'));
@@ -463,6 +494,8 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     event.preventDefault();
 
     const requiresExistingAcademy = isSuperAdmin && role !== 'superadmin';
+    // O Head Coach so cadastra professores, sempre na propria unidade (o backend forca o mesmo).
+    const requestedRole = isSuperAdmin ? role : 'professor';
     const academyExists = academies.some((entry) => entry.id === userAcademyId);
 
     if (requiresExistingAcademy && !academyExists) {
@@ -481,7 +514,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
         lastName,
         email,
         password,
-        role,
+        role: requestedRole,
         academyId: isSuperAdmin
           ? (role === 'superadmin' ? undefined : userAcademyId)
           : undefined,
@@ -501,7 +534,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       setPhone('');
       setBelt(staffBeltPresets[0]);
       setGrade(0);
-      setUserFeedback(t('Acesso criado com sucesso.'));
+      setUserFeedback(isSuperAdmin ? t('Acesso criado com sucesso.') : t('Professor cadastrado com sucesso.'));
     } catch (submitError) {
       setUserError(submitError instanceof Error ? submitError.message : t('Não foi possível criar o acesso.'));
     } finally {
@@ -522,7 +555,9 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     ? t('Crie a primeira unidade da LEVEL para liberar a operação da rede.')
     : isAwaitingAcademyFocus
       ? t('Escolha uma unidade para editar configurações, acompanhar alunos e ajustar regras locais.')
-      : t('Ajuste operação, equipe e regras da unidade em foco.');
+      : actsAsHeadCoach
+        ? t('Você é o Head Coach desta unidade: ajuste a unidade e cuide da equipe de professores.')
+        : t('Ajuste operação, equipe e regras da unidade em foco.');
   const filteredInstructors = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase('pt-BR');
     if (!query) {
@@ -565,6 +600,185 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       </button>
     </div>
   );
+
+  const renderAcademySettingsForm = () => (
+    <form onSubmit={handleSaveAcademy} className="app-panel app-panel-pad">
+      <div className="flex items-center gap-3">
+        <div className="app-icon-shell">
+          <Settings2 size={18} />
+        </div>
+        <div>
+          <p className="app-section-label">{t('Configurações')}</p>
+          <h2 className="text-xl font-bold">{isSuperAdmin ? t('Ajustes da academia') : t('Ajustes da unidade')}</h2>
+        </div>
+      </div>
+
+      <div className="mt-6 space-y-4">
+        <FeedbackBlock success={academyFeedback} error={academyError} />
+      </div>
+
+      <div className="mt-6 app-grid-2">
+        <label className="app-field">
+          <span className="app-field__label">{t('Nome')}</span>
+          <input value={academyName} onChange={(event) => setAcademyName(event.target.value)} className="app-input" />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Timezone')}</span>
+          <TimezoneSelect value={academyTimezone} onChange={setAcademyTimezone} />
+        </label>
+        {isSuperAdmin ? (
+          <label className="app-field">
+            <span className="app-field__label">{t('Status')}</span>
+            <select value={academyStatus} onChange={(event) => setAcademyStatus(event.target.value as 'active' | 'inactive' | 'suspended')} className="app-select">
+              <option value="active">{t('Ativa')}</option>
+              <option value="inactive">{t('Inativa')}</option>
+              <option value="suspended">{t('Suspensa')}</option>
+            </select>
+          </label>
+        ) : null}
+        <label className="app-field">
+          <span className="app-field__label">{t('Janela de check-in (min)')}</span>
+          <input type="number" min={1} value={checkinWindow} onChange={(event) => setCheckinWindow(Number(event.target.value))} className="app-input" />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Limite de master black')}</span>
+          <input type="number" min={0} value={masterBlackLimit} onChange={(event) => setMasterBlackLimit(Number(event.target.value))} className="app-input" />
+        </label>
+        {isSuperAdmin && onSetAcademyHeadCoach ? (
+          <label className="app-field">
+            <span className="app-field__label">{t('Head Coach da unidade')}</span>
+            <select value={headCoachSelection} onChange={(event) => setHeadCoachSelection(event.target.value)} className="app-select">
+              <option value="">{t('Nenhum')}</option>
+              {headCoachSelection && !headCoachCandidates.some((entry) => entry.id === headCoachSelection) ? (
+                <option value={headCoachSelection}>{t('Head Coach atual (não é mais professor desta unidade)')}</option>
+              ) : null}
+              {headCoachCandidates.map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.displayName}</option>
+              ))}
+            </select>
+            <span className="app-field__hint">
+              {t('O responsável pela unidade: vê as pendências de todos os professores, a Central da unidade e cuida da equipe. Só um por unidade.')}
+            </span>
+          </label>
+        ) : null}
+      </div>
+
+      <button type="submit" disabled={academyBusy} className="app-button app-button--gold mt-6">
+        <Save size={16} />
+        {academyBusy ? t('Salvando...') : (isSuperAdmin ? t('Salvar academia') : t('Salvar unidade'))}
+      </button>
+    </form>
+  );
+
+  const renderCreateUserForm = () => (
+    <form onSubmit={handleCreateUser} className="app-panel app-panel-pad">
+      <div className="flex items-center gap-3">
+        <div className="app-icon-shell">
+          <UserPlus size={18} />
+        </div>
+        <div>
+          <p className="app-section-label">{isSuperAdmin ? t('Acessos') : t('Equipe')}</p>
+          <h2 className="text-xl font-bold">{isSuperAdmin ? t('Criar usuário') : t('Cadastrar professor')}</h2>
+        </div>
+      </div>
+
+      <div className="mt-6 space-y-4">
+        <FeedbackBlock success={userFeedback} error={userError} />
+      </div>
+
+      <div className="mt-6 app-grid-2">
+        <label className="app-field">
+          <span className="app-field__label">{t('Nome')}</span>
+          <input value={firstName} onChange={(event) => setFirstName(event.target.value)} className="app-input" required />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Sobrenome')}</span>
+          <input value={lastName} onChange={(event) => setLastName(event.target.value)} className="app-input" required />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('E-mail')}</span>
+          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="app-input" required />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Senha temporária')}</span>
+          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="app-input" required />
+        </label>
+        {isSuperAdmin ? (
+          <label className="app-field">
+            <span className="app-field__label">{t('Perfil')}</span>
+            <select value={role} onChange={(event) => setRole(event.target.value as 'professor' | 'superadmin')} className="app-select">
+              <option value="professor">{t('Professor')}</option>
+              <option value="superadmin">{t('Superadmin')}</option>
+            </select>
+          </label>
+        ) : null}
+        {isSuperAdmin ? (
+          <label className="app-field">
+            <span className="app-field__label">{t('Unidade do acesso')}</span>
+            <select
+              value={role === 'superadmin' ? '' : userAcademyId}
+              onChange={(event) => setUserAcademyId(event.target.value)}
+              className="app-select"
+              disabled={role === 'superadmin'}
+              required={role !== 'superadmin'}
+            >
+              <option value="">{role === 'superadmin' ? t('Acesso global do superadmin') : t('Selecione uma unidade')}</option>
+              {academies.map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.name}</option>
+              ))}
+            </select>
+            <span className="app-field__hint">
+              {t('Professores e alunos ficam vinculados a uma única unidade existente. Para master black, use Professor com faixa preta. Apenas superadmin acessa toda a rede.')}
+            </span>
+          </label>
+        ) : (
+          <div className="app-field">
+            <span className="app-field__label">{t('Unidade do acesso')}</span>
+            <p className="app-input" aria-readonly="true">{managedAcademy.name}</p>
+            <span className="app-field__hint">
+              {t('O novo professor fica vinculado à sua unidade.')}
+            </span>
+          </div>
+        )}
+        <label className="app-field">
+          <span className="app-field__label">{t('Telefone')}</span>
+          <input value={phone} onChange={(event) => setPhone(event.target.value)} className="app-input" />
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Faixa')}</span>
+          <select value={belt} onChange={(event) => setBelt(event.target.value)} className="app-select">
+            {staffBeltPresets.map((entry) => <option key={entry} value={entry}>{beltLabel(entry)}</option>)}
+          </select>
+        </label>
+        <label className="app-field">
+          <span className="app-field__label">{t('Grau')}</span>
+          <input type="number" min={0} value={grade} onChange={(event) => setGrade(Number(event.target.value))} className="app-input" />
+        </label>
+      </div>
+
+      {isSuperAdmin && !hasAnyAcademy && role !== 'superadmin' ? (
+        <div className="app-empty mt-6">{t('Crie a primeira unidade antes de cadastrar acessos vinculados a unidades.')}</div>
+      ) : null}
+
+      <button type="submit" disabled={userBusy || (isSuperAdmin && !hasAnyAcademy && role !== 'superadmin')} className="app-button app-button--gold mt-6">
+        <UserPlus size={16} />
+        {userBusy ? t('Criando...') : (isSuperAdmin ? t('Criar acesso') : t('Cadastrar professor'))}
+      </button>
+    </form>
+  );
+
+  if (editingInstructor && onUpdateInstructor) {
+    return (
+      <InstructorEditModal
+        instructor={editingInstructor}
+        onClose={() => setEditingInstructor(null)}
+        onSave={async (payload) => {
+          await onUpdateInstructor(payload);
+          setEditingInstructor(null);
+        }}
+      />
+    );
+  }
 
   if (!isSuperAdmin) {
     return (
@@ -642,18 +856,33 @@ const ManagementView: React.FC<ManagementViewProps> = ({
 
               <div className="academy-mobile__list">
                 {filteredInstructors.length > 0 ? (
-                  filteredInstructors.map((entry) => (
-                    <article key={entry.id} className="academy-mobile__instructor-card">
-                      <div className="academy-mobile__avatar" aria-hidden="true">{getInitial(entry.displayName)}</div>
+                  filteredInstructors.map((entry) => {
+                    // O Head Coach edita os professores da propria unidade (nunca superadmins).
+                    const editable = actsAsHeadCoach && entry.role === 'professor' && Boolean(onUpdateInstructor);
+                    const isEntryHeadCoach = isUnitHeadCoach(entry, managedAcademy);
+                    return (
+                      <article
+                        key={entry.id}
+                        className={`academy-mobile__instructor-card${editable ? ' academy-mobile__instructor-card--clickable' : ''}`}
+                        role={editable ? 'button' : undefined}
+                        tabIndex={editable ? 0 : undefined}
+                        aria-label={editable ? t('Editar {name}', { name: entry.displayName }) : undefined}
+                        onClick={editable ? () => setEditingInstructor(entry) : undefined}
+                        onKeyDown={editable ? (event) => event.key === 'Enter' && setEditingInstructor(entry) : undefined}
+                      >
+                        <div className="academy-mobile__avatar" aria-hidden="true">{getInitial(entry.displayName)}</div>
 
-                      <div className="academy-mobile__instructor-copy">
-                        <p className="academy-mobile__instructor-name">{entry.displayName}</p>
-                        <p className="academy-mobile__instructor-rank">{staffRankLabel(entry)}</p>
-                      </div>
+                        <div className="academy-mobile__instructor-copy">
+                          <p className="academy-mobile__instructor-name">{entry.displayName}</p>
+                          <p className="academy-mobile__instructor-rank">{staffRankLabel(entry)}</p>
+                        </div>
 
-                      <span className="academy-mobile__role-tag">{roleTagLabel(entry.role)}</span>
-                    </article>
-                  ))
+                        <span className={`academy-mobile__role-tag${isEntryHeadCoach ? ' academy-mobile__role-tag--head-coach' : ''}`}>
+                          {isEntryHeadCoach ? t('Head Coach') : roleTagLabel(entry.role)}
+                        </span>
+                      </article>
+                    );
+                  })
                 ) : sortedInstructors.length > 0 ? (
                   <div className="academy-mobile__empty">{t('Nenhuma pessoa encontrada para essa busca.')}</div>
                 ) : (
@@ -671,6 +900,13 @@ const ManagementView: React.FC<ManagementViewProps> = ({
               timeZone={managedAcademy.timezone}
               progressionRules={managedAcademy.progressionRules}
             />
+
+            {actsAsHeadCoach ? (
+              <>
+                {renderAcademySettingsForm()}
+                {renderCreateUserForm()}
+              </>
+            ) : null}
           </>
         ) : (
           <section className="academy-mobile__section">
@@ -680,19 +916,6 @@ const ManagementView: React.FC<ManagementViewProps> = ({
           </section>
         )}
       </div>
-    );
-  }
-
-  if (editingInstructor && onUpdateInstructor) {
-    return (
-      <InstructorEditModal
-        instructor={editingInstructor}
-        onClose={() => setEditingInstructor(null)}
-        onSave={async (payload) => {
-          await onUpdateInstructor(payload);
-          setEditingInstructor(null);
-        }}
-      />
     );
   }
 
@@ -814,10 +1037,13 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                     <div>
                       <p className="text-sm font-bold">{entry.displayName}</p>
                       <p className="mt-1 text-xs text-[color:var(--text-soft)]">
-                        {roleLabel(entry.role)} • {entry.email}
+                        {isUnitHeadCoach(entry, managedAcademy) ? t('Head Coach') : roleLabel(entry.role)} • {entry.email}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {isUnitHeadCoach(entry, managedAcademy) ? (
+                        <span className="app-badge app-badge--gold">{t('Head Coach')}</span>
+                      ) : null}
                       <span className="app-badge app-badge--gold">{beltLabel(entry.belt)}</span>
                       <span className="app-badge app-badge--muted">{entry.status}</span>
                     </div>
@@ -892,53 +1118,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       ) : (
         <>
           {hasManagedAcademy ? (
-            <form onSubmit={handleSaveAcademy} className="app-panel app-panel-pad">
-              <div className="flex items-center gap-3">
-                <div className="app-icon-shell">
-                  <Settings2 size={18} />
-                </div>
-                <div>
-                  <p className="app-section-label">{t('Configurações')}</p>
-                  <h2 className="text-xl font-bold">{t('Ajustes da academia')}</h2>
-                </div>
-              </div>
-
-              <div className="mt-6 space-y-4">
-                <FeedbackBlock success={academyFeedback} error={academyError} />
-              </div>
-
-              <div className="mt-6 app-grid-2">
-                <label className="app-field">
-                  <span className="app-field__label">{t('Nome')}</span>
-                  <input value={academyName} onChange={(event) => setAcademyName(event.target.value)} className="app-input" />
-                </label>
-                <label className="app-field">
-                  <span className="app-field__label">{t('Timezone')}</span>
-                  <TimezoneSelect value={academyTimezone} onChange={setAcademyTimezone} />
-                </label>
-                <label className="app-field">
-                  <span className="app-field__label">{t('Status')}</span>
-                  <select value={academyStatus} onChange={(event) => setAcademyStatus(event.target.value as 'active' | 'inactive' | 'suspended')} className="app-select">
-                    <option value="active">{t('Ativa')}</option>
-                    <option value="inactive">{t('Inativa')}</option>
-                    <option value="suspended">{t('Suspensa')}</option>
-                  </select>
-                </label>
-                <label className="app-field">
-                  <span className="app-field__label">{t('Janela de check-in (min)')}</span>
-                  <input type="number" min={1} value={checkinWindow} onChange={(event) => setCheckinWindow(Number(event.target.value))} className="app-input" />
-                </label>
-                <label className="app-field">
-                  <span className="app-field__label">{t('Limite de master black')}</span>
-                  <input type="number" min={0} value={masterBlackLimit} onChange={(event) => setMasterBlackLimit(Number(event.target.value))} className="app-input" />
-                </label>
-              </div>
-
-              <button type="submit" disabled={academyBusy} className="app-button app-button--gold mt-6">
-                <Save size={16} />
-                {academyBusy ? t('Salvando...') : t('Salvar academia')}
-              </button>
-            </form>
+            renderAcademySettingsForm()
           ) : (
             <section className="app-panel app-panel-pad">
               <div className="app-empty">{t('As configurações locais ficam disponíveis assim que você selecionar uma unidade.')}</div>
@@ -984,90 +1164,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
           ) : null}
 
           {isSuperAdmin ? (
-            <form onSubmit={handleCreateUser} className="app-panel app-panel-pad">
-            <div className="flex items-center gap-3">
-              <div className="app-icon-shell">
-                <UserPlus size={18} />
-              </div>
-              <div>
-                <p className="app-section-label">{t('Acessos')}</p>
-                <h2 className="text-xl font-bold">{t('Criar usuário')}</h2>
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-4">
-              <FeedbackBlock success={userFeedback} error={userError} />
-            </div>
-
-            <div className="mt-6 app-grid-2">
-              <label className="app-field">
-                <span className="app-field__label">{t('Nome')}</span>
-                <input value={firstName} onChange={(event) => setFirstName(event.target.value)} className="app-input" required />
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('Sobrenome')}</span>
-                <input value={lastName} onChange={(event) => setLastName(event.target.value)} className="app-input" required />
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('E-mail')}</span>
-                <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="app-input" required />
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('Senha temporária')}</span>
-                <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="app-input" required />
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('Perfil')}</span>
-                <select value={role} onChange={(event) => setRole(event.target.value as 'professor' | 'superadmin')} className="app-select">
-                  <option value="professor">{t('Professor')}</option>
-                  {isSuperAdmin ? <option value="superadmin">{t('Superadmin')}</option> : null}
-                </select>
-              </label>
-              {isSuperAdmin ? (
-                <label className="app-field">
-                  <span className="app-field__label">{t('Unidade do acesso')}</span>
-                  <select
-                    value={role === 'superadmin' ? '' : userAcademyId}
-                    onChange={(event) => setUserAcademyId(event.target.value)}
-                    className="app-select"
-                    disabled={role === 'superadmin'}
-                    required={role !== 'superadmin'}
-                  >
-                    <option value="">{role === 'superadmin' ? t('Acesso global do superadmin') : t('Selecione uma unidade')}</option>
-                    {academies.map((entry) => (
-                      <option key={entry.id} value={entry.id}>{entry.name}</option>
-                    ))}
-                  </select>
-                  <span className="app-field__hint">
-                    {t('Professores e alunos ficam vinculados a uma única unidade existente. Para master black, use Professor com faixa preta. Apenas superadmin acessa toda a rede.')}
-                  </span>
-                </label>
-              ) : null}
-              <label className="app-field">
-                <span className="app-field__label">{t('Telefone')}</span>
-                <input value={phone} onChange={(event) => setPhone(event.target.value)} className="app-input" />
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('Faixa')}</span>
-	                <select value={belt} onChange={(event) => setBelt(event.target.value)} className="app-select">
-	                  {staffBeltPresets.map((entry) => <option key={entry} value={entry}>{beltLabel(entry)}</option>)}
-	                </select>
-              </label>
-              <label className="app-field">
-                <span className="app-field__label">{t('Grau')}</span>
-                <input type="number" min={0} value={grade} onChange={(event) => setGrade(Number(event.target.value))} className="app-input" />
-              </label>
-            </div>
-
-            {!hasAnyAcademy && role !== 'superadmin' ? (
-              <div className="app-empty mt-6">{t('Crie a primeira unidade antes de cadastrar acessos vinculados a unidades.')}</div>
-            ) : null}
-
-            <button type="submit" disabled={userBusy || (!hasAnyAcademy && role !== 'superadmin')} className="app-button app-button--gold mt-6">
-              <UserPlus size={16} />
-              {userBusy ? t('Criando...') : t('Criar acesso')}
-            </button>
-            </form>
+            renderCreateUserForm()
           ) : null}
         </>
       )}
