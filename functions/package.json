@@ -12,6 +12,7 @@
     "fix:progression": "npm run build && node lib/scripts/fixDoubleCountedProgression.js",
     "backfill:attendance-days": "npm run build && node lib/scripts/backfillAttendanceDayKeys.js",
     "fix:class-professors": "npm run build && node lib/scripts/fixClassProfessorIds.js",
+    "fix:class-attendance-counts": "npm run build && node lib/scripts/fixClassAttendanceCounts.js",
     "inspect:duplicate-users": "npm run build && node lib/scripts/inspectDuplicateUsers.js",
     "clean": "rimraf lib",
     "deploy": "firebase deploy --only functions --project applevel-c5e73 && npm --prefix .. run firebase:fix-invokers",

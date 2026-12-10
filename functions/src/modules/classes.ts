@@ -295,7 +295,10 @@ export const upsertClassSchedule = onCall(callableOptions, async (request) => {
   const initialQrToken = isNewClass ? generateQrToken() : null;
   const initialQrExpiresAt = isNewClass ? Timestamp.fromMillis(scheduledEnd.toMillis() + 60 * 60_000) : null;
 
-  const payload: ClassDoc = {
+  // Sem os contadores de presenca e de ida: quem cuida deles e quem marca presenca/ida, com soma
+  // atomica. Regravar aqui o valor lido acima apagava as marcacoes feitas durante a edicao (o
+  // set com merge mantem os valores atuais). So a aula nova nasce com o contador zerado.
+  const payload: Omit<ClassDoc, 'currentAttendanceCount' | 'rsvpCount'> = {
     academyId,
     title,
     description,
@@ -309,8 +312,6 @@ export const upsertClassSchedule = onCall(callableOptions, async (request) => {
     startedAt: current?.get('startedAt') as FirebaseFirestore.Timestamp | undefined,
     endedAt: current?.get('endedAt') as FirebaseFirestore.Timestamp | undefined,
     capacity,
-    currentAttendanceCount: (current?.get('currentAttendanceCount') as number | undefined) ?? 0,
-    rsvpCount: current?.get('rsvpCount') as number | undefined,
     checkinWindowMinutes,
     activeQrHash: (current?.get('activeQrHash') as string | undefined) ?? (initialQrToken ? hashQrToken(initialQrToken) : undefined),
     activeQrToken: (current?.get('activeQrToken') as string | undefined) ?? initialQrToken ?? undefined,
@@ -320,7 +321,7 @@ export const upsertClassSchedule = onCall(callableOptions, async (request) => {
     updatedAt: now,
   };
 
-  await classRef.set(payload, { merge: true });
+  await classRef.set(isNewClass ? { ...payload, currentAttendanceCount: 0 } : payload, { merge: true });
 
   if (current?.exists && previousStart && previousStart.toMillis() !== scheduledStart.toMillis()) {
     await syncClassRsvpScheduledStarts([

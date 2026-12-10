@@ -29,7 +29,7 @@ import {
   sameDecision,
   toDailyCandidate,
 } from '../services/attendanceRules';
-import { bumpClassAttendanceCounter, syncUserDerivedState } from '../services/userState';
+import { syncClassAttendanceCount, syncUserDerivedState } from '../services/userState';
 
 const callableOptions = { region: 'southamerica-east1', invoker: 'public' as const };
 
@@ -143,8 +143,11 @@ async function createAttendanceRecord(params: {
       });
     }
 
+    // Soma atomica. O classData foi lido antes da transacao: gravar "valor lido + 1" fazia duas
+    // marcacoes proximas (o professor tocando um aluno atras do outro) gravarem o mesmo numero,
+    // e a lista do calendario mostrava menos presencas do que a aba Presencas.
     transaction.update(classRef, {
-      currentAttendanceCount: (params.classData.currentAttendanceCount ?? 0) + 1,
+      currentAttendanceCount: FieldValue.increment(1),
       updatedAt: now,
     });
   });
@@ -527,7 +530,11 @@ export const onAttendanceDeleted = onDocumentDeleted(
       return;
     }
 
-    await bumpClassAttendanceCounter(attendance.classId, -1);
+    // Reconta em vez de subtrair 1: o trigger pode rodar duas vezes para a mesma remocao. Falhar
+    // aqui so deixa o numero da lista velho, entao nao pode impedir o recalculo da progressao.
+    await syncClassAttendanceCount(attendance.classId).catch((error: unknown) => {
+      console.error('[onAttendanceDeleted] Falha ao recontar as presencas da aula.', attendance.classId, error);
+    });
     // Removida uma das presencas computadas do dia, a mais antiga que tinha ficado de fora pelo
     // limite diario e promovida. Precisa vir ANTES do sync, senao a progressao e recalculada
     // com o estado velho. Presencas antigas (sem classDayKey) nao participam do recalculo.

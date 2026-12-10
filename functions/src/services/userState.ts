@@ -1,4 +1,4 @@
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import {
   AcademyDoc,
   COLLECTIONS,
@@ -437,29 +437,45 @@ export async function syncAllUsersInAcademy(academyId: string): Promise<number> 
   return usersSnapshot.size;
 }
 
-export async function bumpClassAttendanceCounter(classId: string, delta: 1 | -1): Promise<void> {
+// Presencas de uma aula: a mesma consulta da aba Presencas do app (subscribeToClassAttendances),
+// para o contador bater com a lista que o professor ve.
+export function classAttendancesQuery(classId: string, academyId: string) {
+  return db
+    .collection(COLLECTIONS.attendances)
+    .where('academyId', '==', academyId)
+    .where('classId', '==', classId);
+}
+
+export interface ClassAttendanceCountSync {
+  before: number;
+  after: number;
+}
+
+// Reconta `currentAttendanceCount` a partir das presencas gravadas, em vez de somar ou subtrair 1.
+// Recontar da o mesmo resultado se o trigger rodar duas vezes (triggers sao "pelo menos uma vez") e
+// ainda conserta um contador que ja estava errado. A transacao le a aula e as presencas, entao uma
+// presenca marcada ao mesmo tempo espera a recontagem terminar e soma por cima dela.
+// Aula apagada (ou sem academyId) fica como esta: gravar nela recriaria o documento so com o contador.
+export async function syncClassAttendanceCount(classId: string): Promise<ClassAttendanceCountSync | null> {
   const classRef = db.collection(COLLECTIONS.classes).doc(classId);
-  if (delta > 0) {
-    await classRef.set(
-      {
-        currentAttendanceCount: FieldValue.increment(delta),
+
+  return db.runTransaction(async (transaction) => {
+    const classSnap = await transaction.get(classRef);
+    const academyId = classSnap.get('academyId') as string | undefined;
+    if (!classSnap.exists || !academyId) {
+      return null;
+    }
+
+    const countSnap = await transaction.get(classAttendancesQuery(classId, academyId).count());
+    const before = (classSnap.get('currentAttendanceCount') as number | undefined) ?? 0;
+    const after = countSnap.data().count;
+    if (before !== after) {
+      transaction.update(classRef, {
+        currentAttendanceCount: after,
         updatedAt: Timestamp.now(),
-      },
-      { merge: true },
-    );
-    return;
-  }
-  // Decremento com piso em 0: evita contador negativo na classe (delete sem o create simetrico).
-  await db.runTransaction(async (transaction) => {
-    const snap = await transaction.get(classRef);
-    const current = Math.max(0, Math.floor((snap.data()?.currentAttendanceCount as number | undefined) ?? 0));
-    transaction.set(
-      classRef,
-      {
-        currentAttendanceCount: Math.max(0, current - 1),
-        updatedAt: Timestamp.now(),
-      },
-      { merge: true },
-    );
+      });
+    }
+
+    return { before, after };
   });
 }

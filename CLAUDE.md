@@ -208,3 +208,8 @@ Perfil (salvo em `users/{uid}.language` e no `localStorage`). Sem biblioteca ext
   automaticamente. Se fizer deploy manual, rode `npm run firebase:fix-invokers`.
 - `App.tsx` é grande (~2800 linhas) e concentra roteamento e estado global.
 - Emuladores: auth `9099`, functions `5001`, firestore `8080`, storage `9199`.
+- `classes/{id}.currentAttendanceCount` (o "N presenças" da lista do calendário, do Início e da
+  Central) é um contador desnormalizado. Some com `FieldValue.increment(1)` na mesma transação
+  que cria a presença e reconte com `syncClassAttendanceCount` (`functions/src/services/userState.ts`).
+  Nunca grave "valor lido + 1": o professor marca vários alunos em sequência e as chamadas se
+  sobrepõem. Para consertar contadores antigos: `npm run firebase:fix:class-attendance-counts -- --dryRun`.

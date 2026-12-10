@@ -342,6 +342,7 @@ interface FinishSummary {
   title: string;
   timeLabel: string;
   present: number;
+  /** Quem confirmou ida pelo app (RSVP), com ou sem presenca. */
   confirmed: number;
   missed: string[];
   newcomers: string[];
@@ -3401,7 +3402,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({
 
             <div className="rd-cal__summary-stats">
               <div><strong>{finishSummary.present}</strong><span>{t('presentes')}</span></div>
-              <div><strong>{finishSummary.confirmed}</strong><span>{t('confirmados').toLocaleLowerCase(getLocale())}</span></div>
+              {/* Quem confirmou ida pelo app; quem foi marcado na mao sem confirmar ja conta em "presentes". */}
+              <div><strong>{finishSummary.confirmed}</strong><span>{t('confirmaram ida')}</span></div>
               <div><strong>{finishSummary.missed.length}</strong><span>{t('faltaram')}</span></div>
             </div>
 
