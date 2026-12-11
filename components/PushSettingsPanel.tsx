@@ -28,6 +28,9 @@ type TestState =
 const PushSettingsPanel: React.FC = () => {
   const [diagnostics, setDiagnostics] = useState<PushDiagnostics | null>(null);
   const [registrationFailed, setRegistrationFailed] = useState(false);
+  // Motivo do ultimo problema ao ativar/cadastrar, mostrado na tela para que o
+  // usuario (e o suporte) saibam o que aconteceu em vez de so ver a bolinha vermelha.
+  const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<TestState>({ kind: 'idle' });
   const [bannerReset, setBannerReset] = useState(false);
@@ -43,11 +46,13 @@ const PushSettingsPanel: React.FC = () => {
   const register = async () => {
     setBusy(true);
     setRegistrationFailed(false);
+    setProblem('');
     try {
       await ensurePushRegistration();
     } catch (error) {
       console.error('[push:settings]', error);
       setRegistrationFailed(true);
+      setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
       await refresh();
@@ -57,11 +62,19 @@ const PushSettingsPanel: React.FC = () => {
   const enable = async () => {
     setBusy(true);
     setRegistrationFailed(false);
+    setProblem('');
     try {
-      await enablePushNotifications();
+      const result = await enablePushNotifications();
+      if (result === 'default') {
+        // O pedido de permissao nao apareceu (ou foi fechado sem resposta).
+        // No app Android isso acontece quando as notificacoes do app estao
+        // desligadas no sistema: nada mudava na tela.
+        setProblem(t('O celular não mostrou o pedido de permissão. Abra as configurações do celular → Apps → LEVEL → Notificações, ative e volte aqui.'));
+      }
     } catch (error) {
       console.error('[push:settings]', error);
       setRegistrationFailed(true);
+      setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
       await refresh();
@@ -152,6 +165,8 @@ const PushSettingsPanel: React.FC = () => {
           </button>
         ) : null}
       </div>
+
+      {problem ? <div className="app-alert app-alert--error">{problem}</div> : null}
 
       {test.kind === 'done' ? (
         <div className={`app-alert ${test.ok ? 'app-alert--success' : 'app-alert--error'}`}>

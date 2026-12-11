@@ -108,6 +108,7 @@ export const profileMessages: MessageCatalog = {
   "Sair da conta": { en: "Sign out of account", es: "Cerrar sesión" },
   "Progressão manual ou meta atingida": { en: "Manual progression or goal reached", es: "Progresión manual o meta alcanzada" },
   "Regra da faixa: progressão manual.": { en: "Belt rule: manual progression.", es: "Regla del cinturón: progresión manual." },
+  "O celular não mostrou o pedido de permissão. Abra as configurações do celular → Apps → LEVEL → Notificações, ative e volte aqui.": { en: "Your phone didn't show the permission prompt. Open your phone settings → Apps → LEVEL → Notifications, turn them on and come back here.", es: "El celular no mostró la solicitud de permiso. Abre la configuración del celular → Apps → LEVEL → Notificaciones, actívalas y vuelve aquí." },
   "Ainda não ativadas neste aparelho": { en: "Not turned on on this device yet", es: "Todavía no activadas en este dispositivo" },
   "Ativadas neste aparelho": { en: "On for this device", es: "Activadas en este dispositivo" },
   "Ativadas, mas o cadastro deste aparelho falhou": { en: "On, but registering this device failed", es: "Activadas, pero falló el registro de este dispositivo" },

@@ -93,6 +93,10 @@ const PushOptInBanner: React.FC = () => {
       const nextStatus = await enablePushNotifications();
       if (nextStatus === 'granted') {
         setRegistration('ok');
+      } else if (nextStatus === 'default') {
+        // Sem pedido de permissao na tela (comum no app Android com as
+        // notificacoes do app desligadas no sistema): avisa em vez de nada mudar.
+        setError(t('O celular não mostrou o pedido de permissão. Abra as configurações do celular → Apps → LEVEL → Notificações, ative e volte aqui.'));
       }
       setStatus(nextStatus);
     } catch (enableError) {
