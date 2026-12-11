@@ -2,12 +2,19 @@ import React, { useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, KeyRound, Save, ShieldCheck, User } from 'lucide-react';
 import { ADULT_BELTS, beltLabel, getBlackBeltProgress, isBlackBelt } from '../beltCatalog';
 import DateField from './DateField';
+import ScreenHeader from './redesign/ScreenHeader';
 import type { FirestoreEntity } from '../services/firebase/data';
 import type { UserRecord } from '../services/firebase/models';
 import { t } from '../i18n';
+import '../views/redesign/academy.css';
 
 interface InstructorEditModalProps {
   instructor: FirestoreEntity<UserRecord>;
+  /**
+   * Visual: 'classic' (superadmin) ou 'redesign' (Academia do Head Coach, que desenha o
+   * proprio cabecalho). Mesmos campos e mesmo onSave nos dois.
+   */
+  look?: 'classic' | 'redesign';
   onClose: () => void;
   onSave: (payload: {
     userId: string;
@@ -39,7 +46,7 @@ function timestampToInputDate(value?: { toDate?: () => Date; seconds?: number } 
   return `${year}-${month}-${day}`;
 }
 
-const InstructorEditModal: React.FC<InstructorEditModalProps> = ({ instructor, onClose, onSave }) => {
+const InstructorEditModal: React.FC<InstructorEditModalProps> = ({ instructor, look = 'classic', onClose, onSave }) => {
   const [firstName, setFirstName] = useState(instructor.firstName ?? '');
   const [lastName, setLastName] = useState(instructor.lastName ?? '');
   const [email, setEmail] = useState(instructor.email ?? '');
@@ -99,6 +106,178 @@ const InstructorEditModal: React.FC<InstructorEditModalProps> = ({ instructor, o
     } finally {
       setBusy(false);
     }
+  }
+
+  const blackBeltHint = blackBeltPreview
+    ? `${blackBeltPreview.label} · ${blackBeltPreview.years === 1 ? t('1 ano de faixa preta') : t('{years} anos de faixa preta', { years: blackBeltPreview.years })}${blackBeltPreview.styleNote ? ` (${blackBeltPreview.styleNote})` : ''}.`
+    : t('Informe a data em que recebeu a preta para calcular o grau por tempo (IBJJF).');
+  const handleManualDegreeChange = (event: React.ChangeEvent<HTMLInputElement>) => setBlackBeltManual(
+    event.target.value === '' ? '' : String(Math.max(0, Math.min(9, Math.floor(Number(event.target.value) || 0)))),
+  );
+  const handleGradeChange = (event: React.ChangeEvent<HTMLInputElement>) => setGrade(
+    Math.max(0, Math.floor(Number(event.target.value) || 0)),
+  );
+
+  if (look === 'redesign') {
+    const sectionHead = (kicker: string, title: string) => (
+      <div className="lv-section__head">
+        <div>
+          <span className="lv-eyebrow rd-academy__kicker">{kicker}</span>
+          <h2 className="lv-section__title rd-academy__section-title">{title}</h2>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="lv-screen rd-academy rd-academy--edit">
+        <ScreenHeader back={onClose} eyebrow={t('Edição do instrutor')} title={instructor.displayName} />
+
+        <form onSubmit={handleSave} className="rd-academy__body">
+          {feedback ? <div className="lv-alert rd-academy__alert-success" role="status">{feedback}</div> : null}
+          {error ? <div className="lv-alert lv-alert--danger" role="alert">{error}</div> : null}
+
+          <section className="lv-section rd-academy__section">
+            {sectionHead(t('Dados pessoais'), t('Informações cadastrais'))}
+            <div className="lv-card rd-academy__form">
+              <div className="rd-academy__fields">
+                <label className="lv-field">
+                  <span>{t('Nome')}</span>
+                  <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="lv-input" placeholder={t('Nome')} />
+                </label>
+                <label className="lv-field">
+                  <span>{t('Sobrenome')}</span>
+                  <input type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} className="lv-input" placeholder={t('Sobrenome')} />
+                </label>
+                <label className="lv-field">
+                  <span>{t('E-mail')}</span>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="lv-input" placeholder="email@exemplo.com" />
+                </label>
+                <label className="lv-field">
+                  <span>{t('Telefone')}</span>
+                  <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="lv-input" placeholder="(11) 99999-9999" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <section className="lv-section rd-academy__section">
+            {sectionHead(t('Graduação'), t('Faixa e grau'))}
+            <div className="lv-card rd-academy__form">
+              <div className="rd-academy__fields">
+                <label className="lv-field">
+                  <span>{t('Faixa')}</span>
+                  <select value={belt} onChange={(e) => setBelt(e.target.value)} className="lv-select">
+                    {ADULT_BELTS.map((b) => (
+                      <option key={b} value={b}>{beltLabel(b)}</option>
+                    ))}
+                  </select>
+                </label>
+
+                {beltIsBlack ? (
+                  <>
+                    <label className="lv-field">
+                      <span>{t('Data da faixa preta')}</span>
+                      <DateField value={blackBeltDate} onChange={setBlackBeltDate} className="lv-input" />
+                      <span className="rd-academy__field-hint">{blackBeltHint}</span>
+                    </label>
+
+                    <label className="lv-field">
+                      <span>{t('Grau manual (opcional)')}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={9}
+                        value={blackBeltManual}
+                        onChange={handleManualDegreeChange}
+                        className="lv-input"
+                        placeholder={t('Automático ({degree}º)', { degree: autoBlackBeltDegree })}
+                      />
+                      <span className="rd-academy__field-hint">{t('Deixe vazio para usar o grau automático pela data. Preencha só para ajustar manualmente.')}</span>
+                    </label>
+                  </>
+                ) : (
+                  <label className="lv-field">
+                    <span>{t('Grau')}</span>
+                    <input type="number" min={0} max={6} value={grade} onChange={handleGradeChange} className="lv-input" />
+                  </label>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section className="lv-section rd-academy__section">
+            {sectionHead(t('Acesso'), t('Senha do instrutor'))}
+            <div className="lv-card rd-academy__form">
+              {!hasStoredPassword && !newPassword ? (
+                <div className="lv-alert">
+                  {t('Senha não registrada. Este instrutor foi cadastrado antes desta funcionalidade. Defina uma nova senha abaixo para registrá-la.')}
+                </div>
+              ) : null}
+
+              <div className="rd-academy__fields rd-academy__fields--single">
+                {hasStoredPassword ? (
+                  <label className="lv-field">
+                    <span>{t('Senha atual (visível)')}</span>
+                    <span className="rd-academy__password">
+                      <input
+                        type={showPlain ? 'text' : 'password'}
+                        value={plainPassword}
+                        onChange={(e) => setPlainPassword(e.target.value)}
+                        className="lv-input"
+                        placeholder={t('Senha salva')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPlain((v) => !v)}
+                        className="lv-icon-btn"
+                        title={showPlain ? t('Ocultar senha') : t('Mostrar senha')}
+                        aria-label={showPlain ? t('Ocultar senha') : t('Mostrar senha')}
+                      >
+                        {showPlain ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </span>
+                    <span className="rd-academy__field-hint">{t('Senha registrada no cadastro. Edite aqui se houve troca manual.')}</span>
+                  </label>
+                ) : null}
+
+                <label className="lv-field">
+                  <span>{t('Redefinir senha')}</span>
+                  <span className="rd-academy__password">
+                    <input
+                      type={showNew ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="lv-input"
+                      placeholder={t('Nova senha (deixe vazio para não alterar)')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNew((v) => !v)}
+                      className="lv-icon-btn"
+                      title={showNew ? t('Ocultar') : t('Mostrar')}
+                      aria-label={showNew ? t('Ocultar') : t('Mostrar')}
+                    >
+                      {showNew ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </span>
+                  <span className="rd-academy__field-hint">{t('Se preenchido, altera o acesso do instrutor e salva aqui para consulta futura.')}</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <div className="rd-academy__form-actions">
+            <button type="submit" disabled={busy} className="lv-btn lv-btn--primary">
+              <Save size={18} aria-hidden="true" />
+              {busy ? t('Salvando...') : t('Salvar')}
+            </button>
+            <button type="button" onClick={onClose} className="lv-btn lv-btn--neutral">
+              {t('Cancelar')}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
   }
 
   return (

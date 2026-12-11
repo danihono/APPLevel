@@ -1,7 +1,7 @@
 /**
  * Head Coach = professor responsavel pela unidade, marcado em `academies/{id}.headCoachUserId`.
  * Nao e um papel separado no login: o usuario continua `professor` e ganha a visao da unidade
- * inteira (pendencias de todos os professores, Central da unidade, ajustes e equipe).
+ * inteira (pendencias de todos os professores, numeros da unidade na aba Academia, ajustes e equipe).
  * Se ele mudar de unidade ou de papel, o campo fica velho mas sem efeito.
  */
 export function isHeadCoachOf(

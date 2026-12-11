@@ -11,12 +11,12 @@ export interface FocusBarItem {
 interface FocusBarListProps {
   items: FocusBarItem[];
   emptyLabel: string;
-  /** Classe extra na lista (ex.: `academy-bars`, o visual da aba Academia). */
+  /** Classe extra na lista. */
   className?: string;
 }
 
-// Lista de barras horizontais (dias, horarios, meses) dos numeros da unidade: Central do
-// superadmin (desktop e mobile) e aba Academia do Head Coach.
+// Lista de barras horizontais (dias, horarios, meses) dos numeros da unidade na Central do
+// superadmin (desktop e mobile). A Academia do Head Coach desenha as suas no visual novo.
 const FocusBarList: React.FC<FocusBarListProps> = ({ items, emptyLabel, className }) => {
   if (items.length === 0) {
     return <div className="app-empty">{emptyLabel}</div>;

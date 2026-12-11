@@ -175,6 +175,11 @@ Todas segmentadas por `academyId`:
   desktop e na versão `notice-mobile__*`). Ao alterar UI/comportamento de um
   card/lista/ação, aplique a mudança nas **duas** versões — a menos que o
   usuário peça explicitamente para mexer só em uma.
+- **Academia no visual novo:** a aba Academia do professor e do Head Coach usa o redesign
+  (`ScreenHeader`, `TopBackdrop`, primitivos `lv-*` e `views/redesign/academy.css`, classes
+  `rd-academy__*`). A Gestão do superadmin e a lista da aba Alunos (`StudentRoster`) seguem no
+  visual antigo, por isso `AcademyAttendancePanels`, `InstructorEditModal` e os formulários da
+  `ManagementView` têm os dois visuais (`look: 'classic' | 'redesign'`).
 
 ## Idiomas (i18n)
 
@@ -215,3 +220,6 @@ Perfil (salvo em `users/{uid}.language` e no `localStorage`). Sem biblioteca ext
   que cria a presença e reconte com `syncClassAttendanceCount` (`functions/src/services/userState.ts`).
   Nunca grave "valor lido + 1": o professor marca vários alunos em sequência e as chamadas se
   sobrepõem. Para consertar contadores antigos: `npm run firebase:fix:class-attendance-counts -- --dryRun`.
+- `.lv-field` existe duas vezes: no redesign (`redesign.css`, rótulo + controle) e no login
+  (`index.css`, campo com ícone, fundo branco e centralizado). Formulário do redesign precisa
+  neutralizar o do login no próprio CSS da tela (ex.: `.rd-academy__form .lv-field`).

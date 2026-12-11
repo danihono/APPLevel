@@ -19,6 +19,11 @@ interface AcademyAttendancePanelsProps {
   attendancesError?: string | null;
   progressionRules?: ProgressionRules | null;
   timeZone?: string;
+  /**
+   * Visual: 'classic' (Gestao do superadmin) ou 'redesign' (Academia do professor e do Head
+   * Coach, classes rd-academy__* de views/redesign/academy.css). Mesma logica nos dois.
+   */
+  look?: 'classic' | 'redesign';
 }
 
 const RANKING_PERIOD_OPTIONS: Array<{ value: AttendanceRankingPeriod; label: string }> = [
@@ -77,6 +82,7 @@ const AcademyAttendancePanels: React.FC<AcademyAttendancePanelsProps> = ({
   attendancesError = null,
   progressionRules = null,
   timeZone,
+  look = 'classic',
 }) => {
   const [rankingPeriod, setRankingPeriod] = useState<AttendanceRankingPeriod>('30d');
   const [rankingExpanded, setRankingExpanded] = useState(false);
@@ -323,6 +329,212 @@ const AcademyAttendancePanels: React.FC<AcademyAttendancePanelsProps> = ({
   const visibleAbsenceRows = absenceExpanded
     ? filteredAbsenceRows
     : filteredAbsenceRows.slice(0, ABSENCE_PREVIEW_SIZE);
+
+  if (look === 'redesign') {
+    const selectRankingPeriod = (value: AttendanceRankingPeriod) => {
+      setRankingPeriod(value);
+      setRankingExpanded(false);
+    };
+    const selectAbsenceBucket = (bucketId: string) => {
+      setAbsenceBucketId(bucketId);
+      setAbsenceExpanded(false);
+    };
+    const absenceBucketOptions = [
+      { id: 'all', label: t('Todos'), caption: t('7 dias ou mais'), count: absenceRows.length },
+      ...ABSENCE_BUCKETS.map((bucket) => ({
+        id: bucket.id,
+        label: t(bucket.label),
+        caption: t(bucket.caption),
+        count: absenceCountByBucketId.get(bucket.id) ?? 0,
+      })),
+    ];
+    const medalClasses = ['is-gold', 'is-silver', 'is-bronze'];
+
+    return (
+      <div className="rd-academy__pair">
+        <section className="lv-section rd-academy__section">
+          <div className="lv-section__head">
+            <h2 className="lv-section__title rd-academy__section-title">{t('Ranking de presenças na unidade')}</h2>
+          </div>
+          <p className="rd-academy__hint">
+            {rankingPeriod === 'total'
+              ? t('Total oficial de presenças acumuladas por aluno nesta unidade.')
+              : t('Quem mais treinou nos últimos {period}.', { period: rankingPeriodLabel.toLocaleLowerCase(getLocale()) })}
+          </p>
+
+          <div className="lv-chip-row rd-academy__periods" role="group" aria-label={t('Período do ranking')}>
+            {RANKING_PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={rankingPeriod === option.value}
+                onClick={() => selectRankingPeriod(option.value)}
+                className={`lv-chip-btn rd-academy__period${rankingPeriod === option.value ? ' is-active' : ''}`}
+              >
+                {t(option.label)}
+              </button>
+            ))}
+          </div>
+
+          {attendancesError && rankingPeriod !== 'total' ? (
+            <div className="lv-alert lv-alert--danger" role="alert">
+              {t('Não foi possível carregar as presenças do período:')} {attendancesError}
+            </div>
+          ) : null}
+
+          <div className="lv-list rd-academy__people">
+            {visibleRankingRows.length > 0 ? (
+              visibleRankingRows.map((row, index) => (
+                <article key={row.student.id} className="rd-academy__person">
+                  <span className={`rd-academy__position${index < 3 ? ` ${medalClasses[index]}` : ''}`}>
+                    {index + 1}º
+                  </span>
+                  <span className="rd-academy__person-copy">
+                    <span className="rd-academy__person-name">{row.student.displayName}</span>
+                    <span className="rd-academy__person-line">{studentRankLabel(row.student)}</span>
+                    {commitmentByUserId.has(row.student.id) ? (
+                      <span className="rd-academy__badge">
+                        <CommitmentBadge commitment={commitmentByUserId.get(row.student.id)!} />
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="rd-academy__count">
+                    <strong>{row.attendanceCount}</strong>
+                    <small>{row.attendanceCount === 1 ? t('presença') : t('presenças')}</small>
+                  </span>
+                </article>
+              ))
+            ) : (
+              <p className="rd-academy__empty">
+                {rankingPeriod === 'total'
+                  ? t('Nenhum aluno com presença registrada nesta unidade ainda.')
+                  : t('Nenhuma presença registrada no período selecionado.')}
+              </p>
+            )}
+          </div>
+
+          {rankingRows.length > RANKING_PREVIEW_SIZE ? (
+            <button
+              type="button"
+              onClick={() => setRankingExpanded((current) => !current)}
+              className="lv-link rd-academy__more"
+            >
+              {rankingExpanded ? t('Mostrar só o top 10') : t('Ver todos os {count} alunos', { count: rankingRows.length })}
+            </button>
+          ) : null}
+        </section>
+
+        <section className="lv-section rd-academy__section">
+          <div className="lv-section__head">
+            <h2 className="lv-section__title rd-academy__section-title">{t('Relação de faltantes')}</h2>
+          </div>
+          <p className="rd-academy__hint">
+            {t('Alunos ativos sem presença há 7 dias ou mais — com telefone à mão para chamar de volta.')}
+          </p>
+
+          <div className="rd-academy__buckets" role="group" aria-label={t('Faixas de ausência')}>
+            {absenceBucketOptions.map((bucket) => (
+              <button
+                key={bucket.id}
+                type="button"
+                aria-pressed={absenceBucketId === bucket.id}
+                onClick={() => selectAbsenceBucket(bucket.id)}
+                className={`rd-academy__bucket${absenceBucketId === bucket.id ? ' is-active' : ''}${bucket.count === 0 ? ' is-zero' : ''}`}
+              >
+                <strong>{bucket.count}</strong>
+                <span>{bucket.label}</span>
+                <small>{bucket.caption}</small>
+              </button>
+            ))}
+          </div>
+
+          <div className="lv-list rd-academy__people">
+            {visibleAbsenceRows.length > 0 ? (
+              visibleAbsenceRows.map((row) => {
+                const telLink = buildTelLink(row.student.phone);
+                const whatsAppLink = buildWhatsAppLink(row.student.phone);
+
+                return (
+                  <article key={row.student.id} className="rd-academy__absence">
+                    <div className="rd-academy__absence-top">
+                      <span className="rd-academy__avatar" aria-hidden="true">{getInitial(row.student.displayName)}</span>
+                      <span className="rd-academy__person-copy">
+                        <span className="rd-academy__person-name">{row.student.displayName}</span>
+                        <span className="rd-academy__person-line">{studentRankLabel(row.student)}</span>
+                        <span className="rd-academy__person-line">
+                          {row.neverTrained
+                            ? t('Sem presença registrada')
+                            : t('Última presença em {date}', { date: dateFormatter.format(row.lastDate as Date) })}
+                        </span>
+                        <span className="rd-academy__person-line">
+                          {row.student.phone || t('Sem telefone cadastrado')}
+                        </span>
+                        {commitmentByUserId.has(row.student.id) ? (
+                          <span className="rd-academy__badge">
+                            <CommitmentBadge commitment={commitmentByUserId.get(row.student.id)!} />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className={`lv-chip ${row.days >= 30 ? 'lv-chip--danger' : 'lv-chip--warning'} rd-academy__days`}>
+                        {formatDaysLabel(row.days)}
+                      </span>
+                    </div>
+
+                    {telLink || whatsAppLink ? (
+                      <div className="rd-academy__actions">
+                        {telLink ? (
+                          <a
+                            href={telLink}
+                            className="rd-academy__action"
+                            aria-label={t('Ligar para {name}', { name: row.student.displayName })}
+                          >
+                            <Phone size={15} aria-hidden="true" />
+                            {t('Ligar')}
+                          </a>
+                        ) : null}
+
+                        {whatsAppLink ? (
+                          <a
+                            href={whatsAppLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rd-academy__action is-whatsapp"
+                            aria-label={t('Enviar WhatsApp para {name}', { name: row.student.displayName })}
+                          >
+                            <MessageCircle size={15} aria-hidden="true" />
+                            WhatsApp
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })
+            ) : (
+              <p className="rd-academy__empty">
+                <UserMinus size={16} aria-hidden="true" className="rd-academy__empty-icon" />
+                {absenceRows.length === 0
+                  ? t('Nenhum aluno ativo está sem treinar há 7 dias ou mais. Turma em dia!')
+                  : t('Nenhum aluno nesta faixa de ausência.')}
+              </p>
+            )}
+          </div>
+
+          {filteredAbsenceRows.length > ABSENCE_PREVIEW_SIZE ? (
+            <button
+              type="button"
+              onClick={() => setAbsenceExpanded((current) => !current)}
+              className="lv-link rd-academy__more"
+            >
+              {absenceExpanded
+                ? t('Mostrar só os primeiros {count}', { count: ABSENCE_PREVIEW_SIZE })
+                : t('Ver todos os {count} faltantes', { count: filteredAbsenceRows.length })}
+            </button>
+          ) : null}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <>

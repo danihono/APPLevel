@@ -98,7 +98,7 @@ export const managementMessages: MessageCatalog = {
   "Head Coach da unidade": { en: "Unit Head Coach", es: "Head Coach de la unidad" },
   "Nenhum": { en: "None", es: "Ninguno" },
   "Head Coach atual (não é mais professor desta unidade)": { en: "Current Head Coach (no longer an instructor of this unit)", es: "Head Coach actual (ya no es profesor de esta unidad)" },
-  "O responsável pela unidade: vê as pendências de todos os professores, a Central da unidade e cuida da equipe. Só um por unidade.": { en: "The person in charge of the unit: sees every instructor's pending items, the unit hub and manages the team. Only one per unit.", es: "El responsable de la unidad: ve los pendientes de todos los profesores, la Central de la unidad y cuida del equipo. Solo uno por unidad." },
+  "O responsável pela unidade: vê as pendências de todos os professores, os números da unidade na aba Academia e cuida da equipe. Só um por unidade.": { en: "The person in charge of the unit: sees every instructor's pending items, the unit numbers on the Academy tab and manages the team. Only one per unit.", es: "El responsable de la unidad: ve los pendientes de todos los profesores, los números de la unidad en la pestaña Academia y cuida del equipo. Solo uno por unidad." },
   "Salvar unidade": { en: "Save unit", es: "Guardar unidad" },
   "Cadastrar professor": { en: "Register instructor", es: "Registrar profesor" },
   "O novo professor fica vinculado à sua unidade.": { en: "The new instructor is linked to your unit.", es: "El nuevo profesor queda vinculado a tu unidad." },

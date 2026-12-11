@@ -4,18 +4,22 @@ import {
   beltLabel,
 } from '../beltCatalog';
 import { toUiUser } from '../services/firebase/adapters';
-import { Building2, Save, Settings2, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { Building2, ChevronRight, Save, Search, Settings2, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import type { FirestoreEntity } from '../services/firebase/data';
 import type { AcademyRecord, AttendanceRecord, ClassRecord, UserRecord } from '../services/firebase/models';
 import AcademyAttendancePanels from '../components/AcademyAttendancePanels';
-import FocusBarList from '../components/FocusBarList';
 import InstructorEditModal from '../components/InstructorEditModal';
 import StudentRoster from '../components/StudentRoster';
 import { useConfirm } from '../components/ConfirmDialog';
+import ScreenHeader from '../components/redesign/ScreenHeader';
+import TopBackdrop from '../components/redesign/TopBackdrop';
+import { useCountUp } from '../components/redesign/motion';
+import { useRedesignShell } from '../components/redesign/ShellContext';
 import { FOCUS_PERIOD_OPTIONS, isValidTimeZone, type FocusPeriodPreset } from '../calendarUtils';
-import { computeUnitStatistics, describeUnitStatisticsEmpty, formatNumber } from '../unitStatistics';
+import { computeUnitStatistics, describeUnitStatisticsEmpty, formatNumber, type UnitStatBar } from '../unitStatistics';
 import { UserRole, type UserVideo } from '../types';
 import { t } from '../i18n';
+import './redesign/academy.css';
 
 interface ManagementViewProps {
   userRole?: UserRole;
@@ -136,16 +140,47 @@ const BRAZIL_TIMEZONE_OPTIONS: Array<{ value: string; label: string }> = [
 // chega a ser oferecido. Assim o seletor nunca consegue gravar um fuso invalido.
 const TIMEZONE_OPTIONS = BRAZIL_TIMEZONE_OPTIONS.filter((option) => isValidTimeZone(option.value));
 
+// Visual dos formularios: 'classic' na Gestao do superadmin, 'redesign' na Academia do
+// professor e do Head Coach (views/redesign/academy.css). Mesmos campos e mesma logica.
+type FormLook = 'classic' | 'redesign';
+
+const FORM_CLASSES: Record<FormLook, {
+  field: string;
+  label: string | undefined;
+  input: string;
+  select: string;
+  hint: string;
+  readonly: string;
+}> = {
+  classic: {
+    field: 'app-field',
+    label: 'app-field__label',
+    input: 'app-input',
+    select: 'app-select',
+    hint: 'app-field__hint',
+    readonly: 'app-input',
+  },
+  redesign: {
+    // .lv-field > span:first-child ja e o rotulo.
+    field: 'lv-field',
+    label: undefined,
+    input: 'lv-input',
+    select: 'lv-select',
+    hint: 'rd-academy__field-hint',
+    readonly: 'rd-academy__readonly',
+  },
+};
+
 // Mantem o valor ja gravado como opcao para nao trocar o fuso da unidade sem o usuario
 // perceber — mesmo quando ele e invalido, sinalizado no rotulo.
-function TimezoneSelect({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+function TimezoneSelect({ value, onChange, look = 'classic' }: { value: string; onChange: (next: string) => void; look?: FormLook }) {
   const knownValues = new Set(TIMEZONE_OPTIONS.map((option) => option.value));
   const current = (value ?? '').trim();
   const showCurrentAsExtra = !!current && !knownValues.has(current);
 
   return (
     <>
-      <select value={current} onChange={(event) => onChange(event.target.value)} className="app-select">
+      <select value={current} onChange={(event) => onChange(event.target.value)} className={FORM_CLASSES[look].select}>
         {current ? null : <option value="">{t('Selecione um fuso')}</option>}
         {showCurrentAsExtra ? (
           <option value={current}>
@@ -157,7 +192,7 @@ function TimezoneSelect({ value, onChange }: { value: string; onChange: (next: s
         ))}
       </select>
       {showCurrentAsExtra && !isValidTimeZone(current) ? (
-        <span className="app-field__hint app-field__hint--danger">
+        <span className={look === 'redesign' ? 'rd-academy__field-hint is-danger' : 'app-field__hint app-field__hint--danger'}>
           {t('Fuso inválido: as estatísticas por dia e horário ficam zeradas até corrigir.')}
         </span>
       ) : null}
@@ -165,7 +200,16 @@ function TimezoneSelect({ value, onChange }: { value: string; onChange: (next: s
   );
 }
 
-function FeedbackBlock({ success, error }: { success?: string; error?: string }) {
+function FeedbackBlock({ success, error, look = 'classic' }: { success?: string; error?: string; look?: FormLook }) {
+  if (look === 'redesign') {
+    return (
+      <>
+        {success ? <div className="lv-alert rd-academy__alert-success" role="status">{success}</div> : null}
+        {error ? <div className="lv-alert lv-alert--danger" role="alert">{error}</div> : null}
+      </>
+    );
+  }
+
   return (
     <>
       {success ? <div className="app-alert app-alert--success">{success}</div> : null}
@@ -173,6 +217,69 @@ function FeedbackBlock({ success, error }: { success?: string; error?: string })
     </>
   );
 }
+
+// Numero que conta ate o valor (como no Inicio), no formato do idioma (1.234).
+function CountNumber({ value, suffix = '' }: { value: number; suffix?: string }) {
+  const shown = useCountUp(value);
+  return (
+    <>
+      <span aria-hidden="true">{formatNumber(shown)}{suffix}</span>
+      <span className="lv-sr-only">{formatNumber(value)}{suffix}</span>
+    </>
+  );
+}
+
+function SectionHead({ title, kicker, extra }: { title: React.ReactNode; kicker?: React.ReactNode; extra?: React.ReactNode }) {
+  const heading = (
+    <h2 className="lv-section__title rd-academy__section-title">
+      {title}
+      {extra}
+    </h2>
+  );
+
+  return (
+    <div className="lv-section__head">
+      {kicker ? (
+        <div>
+          <span className="lv-eyebrow rd-academy__kicker">{kicker}</span>
+          {heading}
+        </div>
+      ) : heading}
+    </div>
+  );
+}
+
+// Barras horizontais dos numeros da unidade (dias e horarios): rotulo · barra · valor ·
+// "N aulas", com o pico em amarelo.
+function UnitBars({ items, peakKey, emptyLabel }: { items: UnitStatBar[]; peakKey?: string | null; emptyLabel: string }) {
+  if (items.length === 0) {
+    return <p className="rd-academy__empty">{emptyLabel}</p>;
+  }
+
+  const max = items.reduce((largest, item) => Math.max(largest, item.attendances), 0);
+
+  return (
+    <ul className="rd-academy__bars">
+      {items.map((item, index) => {
+        const width = item.attendances > 0 && max > 0 ? Math.max(4, Math.round((item.attendances / max) * 100)) : 0;
+        return (
+          <li key={item.key} className={`rd-academy__bar${peakKey && item.key === peakKey ? ' is-peak' : ''}`}>
+            <span className="rd-academy__bar-label">{item.label}</span>
+            <span className="rd-academy__bar-track" aria-hidden="true">
+              <span style={{ width: `${width}%`, animationDelay: `${index * 50}ms` }} />
+            </span>
+            <span className="rd-academy__bar-value">{formatNumber(item.attendances)}</span>
+            <span className="rd-academy__bar-note">{t('{count} aulas', { count: formatNumber(item.classCount) })}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const OCCUPANCY_RING_RADIUS = 17;
+const OCCUPANCY_RING_LENGTH = 2 * Math.PI * OCCUPANCY_RING_RADIUS;
+const TREND_COLUMN_MAX_HEIGHT = 120;
 
 function roleLabel(role: UserRecord['role']) {
   switch (role) {
@@ -378,6 +485,29 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   const [peopleSearch, setPeopleSearch] = useState('');
   const [managementSection, setManagementSection] = useState<'overview' | 'students'>('overview');
   const [editingInstructor, setEditingInstructor] = useState<FirestoreEntity<UserRecord> | null>(null);
+  // Academia do Head Coach: a edicao abre no topo (com o voltar a vista) e, ao fechar, a tela
+  // volta para onde a lista da equipe estava.
+  const editReturnScrollRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isSuperAdmin || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    if (editingInstructor) {
+      window.scrollTo(0, 0);
+      return undefined;
+    }
+
+    const returnTo = editReturnScrollRef.current;
+    if (returnTo === null) {
+      return undefined;
+    }
+
+    editReturnScrollRef.current = null;
+    const frame = window.requestAnimationFrame(() => window.scrollTo(0, returnTo));
+    return () => window.cancelAnimationFrame(frame);
+  }, [editingInstructor, isSuperAdmin]);
 
   useEffect(() => {
     setAcademyName(managedAcademy.name);
@@ -632,53 +762,46 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     </div>
   );
 
-  const renderAcademySettingsForm = () => (
-    <form onSubmit={handleSaveAcademy} className="app-panel app-panel-pad">
-      <div className="flex items-center gap-3">
-        <div className="app-icon-shell">
-          <Settings2 size={18} />
-        </div>
-        <div>
-          <p className="app-section-label">{t('Configurações')}</p>
-          <h2 className="text-xl font-bold">{isSuperAdmin ? t('Ajustes da academia') : t('Ajustes da unidade')}</h2>
-        </div>
-      </div>
+  // Superadmin: formularios no visual classico da Gestao. Professor/Head Coach: visual novo.
+  const formLook: FormLook = isSuperAdmin ? 'classic' : 'redesign';
+  const formClasses = FORM_CLASSES[formLook];
 
-      <div className="mt-6 space-y-4">
-        <FeedbackBlock success={academyFeedback} error={academyError} />
-      </div>
-
-      <div className="mt-6 app-grid-2">
-        <label className="app-field">
-          <span className="app-field__label">{t('Nome')}</span>
-          <input value={academyName} onChange={(event) => setAcademyName(event.target.value)} className="app-input" />
+  const renderAcademySettingsForm = () => {
+    const kicker = t('Configurações');
+    const title = isSuperAdmin ? t('Ajustes da academia') : t('Ajustes da unidade');
+    const feedback = <FeedbackBlock look={formLook} success={academyFeedback} error={academyError} />;
+    const fields = (
+      <>
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Nome')}</span>
+          <input value={academyName} onChange={(event) => setAcademyName(event.target.value)} className={formClasses.input} />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Timezone')}</span>
-          <TimezoneSelect value={academyTimezone} onChange={setAcademyTimezone} />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Timezone')}</span>
+          <TimezoneSelect look={formLook} value={academyTimezone} onChange={setAcademyTimezone} />
         </label>
         {isSuperAdmin ? (
-          <label className="app-field">
-            <span className="app-field__label">{t('Status')}</span>
-            <select value={academyStatus} onChange={(event) => setAcademyStatus(event.target.value as 'active' | 'inactive' | 'suspended')} className="app-select">
+          <label className={formClasses.field}>
+            <span className={formClasses.label}>{t('Status')}</span>
+            <select value={academyStatus} onChange={(event) => setAcademyStatus(event.target.value as 'active' | 'inactive' | 'suspended')} className={formClasses.select}>
               <option value="active">{t('Ativa')}</option>
               <option value="inactive">{t('Inativa')}</option>
               <option value="suspended">{t('Suspensa')}</option>
             </select>
           </label>
         ) : null}
-        <label className="app-field">
-          <span className="app-field__label">{t('Janela de check-in (min)')}</span>
-          <input type="number" min={1} value={checkinWindow} onChange={(event) => setCheckinWindow(Number(event.target.value))} className="app-input" />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Janela de check-in (min)')}</span>
+          <input type="number" min={1} value={checkinWindow} onChange={(event) => setCheckinWindow(Number(event.target.value))} className={formClasses.input} />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Limite de master black')}</span>
-          <input type="number" min={0} value={masterBlackLimit} onChange={(event) => setMasterBlackLimit(Number(event.target.value))} className="app-input" />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Limite de master black')}</span>
+          <input type="number" min={0} value={masterBlackLimit} onChange={(event) => setMasterBlackLimit(Number(event.target.value))} className={formClasses.input} />
         </label>
         {isSuperAdmin && onSetAcademyHeadCoach ? (
-          <label className="app-field">
-            <span className="app-field__label">{t('Head Coach da unidade')}</span>
-            <select value={headCoachSelection} onChange={(event) => setHeadCoachSelection(event.target.value)} className="app-select">
+          <label className={formClasses.field}>
+            <span className={formClasses.label}>{t('Head Coach da unidade')}</span>
+            <select value={headCoachSelection} onChange={(event) => setHeadCoachSelection(event.target.value)} className={formClasses.select}>
               <option value="">{t('Nenhum')}</option>
               {headCoachSelection && !headCoachCandidates.some((entry) => entry.id === headCoachSelection) ? (
                 <option value={headCoachSelection}>{t('Head Coach atual (não é mais professor desta unidade)')}</option>
@@ -687,69 +810,97 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                 <option key={entry.id} value={entry.id}>{entry.displayName}</option>
               ))}
             </select>
-            <span className="app-field__hint">
-              {t('O responsável pela unidade: vê as pendências de todos os professores, a Central da unidade e cuida da equipe. Só um por unidade.')}
+            <span className={formClasses.hint}>
+              {t('O responsável pela unidade: vê as pendências de todos os professores, os números da unidade na aba Academia e cuida da equipe. Só um por unidade.')}
             </span>
           </label>
         ) : null}
-      </div>
+      </>
+    );
+    const submitLabel = academyBusy ? t('Salvando...') : (isSuperAdmin ? t('Salvar academia') : t('Salvar unidade'));
 
-      <button type="submit" disabled={academyBusy} className="app-button app-button--gold mt-6">
-        <Save size={16} />
-        {academyBusy ? t('Salvando...') : (isSuperAdmin ? t('Salvar academia') : t('Salvar unidade'))}
-      </button>
-    </form>
-  );
+    if (formLook === 'redesign') {
+      return (
+        <section className="lv-section rd-academy__section">
+          <SectionHead kicker={kicker} title={title} />
+          <form onSubmit={handleSaveAcademy} className="lv-card rd-academy__form">
+            {feedback}
+            <div className="rd-academy__fields">{fields}</div>
+            <button type="submit" disabled={academyBusy} className="lv-btn lv-btn--primary rd-academy__submit">
+              <Save size={18} aria-hidden="true" />
+              {submitLabel}
+            </button>
+          </form>
+        </section>
+      );
+    }
 
-  const renderCreateUserForm = () => (
-    <form onSubmit={handleCreateUser} className="app-panel app-panel-pad">
-      <div className="flex items-center gap-3">
-        <div className="app-icon-shell">
-          <UserPlus size={18} />
+    return (
+      <form onSubmit={handleSaveAcademy} className="app-panel app-panel-pad">
+        <div className="flex items-center gap-3">
+          <div className="app-icon-shell">
+            <Settings2 size={18} />
+          </div>
+          <div>
+            <p className="app-section-label">{kicker}</p>
+            <h2 className="text-xl font-bold">{title}</h2>
+          </div>
         </div>
-        <div>
-          <p className="app-section-label">{isSuperAdmin ? t('Acessos') : t('Equipe')}</p>
-          <h2 className="text-xl font-bold">{isSuperAdmin ? t('Criar usuário') : t('Cadastrar professor')}</h2>
+
+        <div className="mt-6 space-y-4">
+          {feedback}
         </div>
-      </div>
 
-      <div className="mt-6 space-y-4">
-        <FeedbackBlock success={userFeedback} error={userError} />
-      </div>
+        <div className="mt-6 app-grid-2">
+          {fields}
+        </div>
 
-      <div className="mt-6 app-grid-2">
-        <label className="app-field">
-          <span className="app-field__label">{t('Nome')}</span>
-          <input value={firstName} onChange={(event) => setFirstName(event.target.value)} className="app-input" required />
+        <button type="submit" disabled={academyBusy} className="app-button app-button--gold mt-6">
+          <Save size={16} />
+          {submitLabel}
+        </button>
+      </form>
+    );
+  };
+
+  const renderCreateUserForm = () => {
+    const kicker = isSuperAdmin ? t('Acessos') : t('Equipe');
+    const title = isSuperAdmin ? t('Criar usuário') : t('Cadastrar professor');
+    const feedback = <FeedbackBlock look={formLook} success={userFeedback} error={userError} />;
+    const fields = (
+      <>
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Nome')}</span>
+          <input value={firstName} onChange={(event) => setFirstName(event.target.value)} className={formClasses.input} required />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Sobrenome')}</span>
-          <input value={lastName} onChange={(event) => setLastName(event.target.value)} className="app-input" required />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Sobrenome')}</span>
+          <input value={lastName} onChange={(event) => setLastName(event.target.value)} className={formClasses.input} required />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('E-mail')}</span>
-          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="app-input" required />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('E-mail')}</span>
+          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={formClasses.input} required />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Senha temporária')}</span>
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="app-input" required />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Senha temporária')}</span>
+          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className={formClasses.input} required />
         </label>
         {isSuperAdmin ? (
-          <label className="app-field">
-            <span className="app-field__label">{t('Perfil')}</span>
-            <select value={role} onChange={(event) => setRole(event.target.value as 'professor' | 'superadmin')} className="app-select">
+          <label className={formClasses.field}>
+            <span className={formClasses.label}>{t('Perfil')}</span>
+            <select value={role} onChange={(event) => setRole(event.target.value as 'professor' | 'superadmin')} className={formClasses.select}>
               <option value="professor">{t('Professor')}</option>
               <option value="superadmin">{t('Superadmin')}</option>
             </select>
           </label>
         ) : null}
         {isSuperAdmin ? (
-          <label className="app-field">
-            <span className="app-field__label">{t('Unidade do acesso')}</span>
+          <label className={formClasses.field}>
+            <span className={formClasses.label}>{t('Unidade do acesso')}</span>
             <select
               value={role === 'superadmin' ? '' : userAcademyId}
               onChange={(event) => setUserAcademyId(event.target.value)}
-              className="app-select"
+              className={formClasses.select}
               disabled={role === 'superadmin'}
               required={role !== 'superadmin'}
             >
@@ -758,47 +909,90 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                 <option key={entry.id} value={entry.id}>{entry.name}</option>
               ))}
             </select>
-            <span className="app-field__hint">
+            <span className={formClasses.hint}>
               {t('Professores e alunos ficam vinculados a uma única unidade existente. Para master black, use Professor com faixa preta. Apenas superadmin acessa toda a rede.')}
             </span>
           </label>
         ) : (
-          <div className="app-field">
-            <span className="app-field__label">{t('Unidade do acesso')}</span>
-            <p className="app-input" aria-readonly="true">{managedAcademy.name}</p>
-            <span className="app-field__hint">
+          <div className={formClasses.field}>
+            <span className={formClasses.label}>{t('Unidade do acesso')}</span>
+            <p className={formClasses.readonly} aria-readonly="true">{managedAcademy.name}</p>
+            <span className={formClasses.hint}>
               {t('O novo professor fica vinculado à sua unidade.')}
             </span>
           </div>
         )}
-        <label className="app-field">
-          <span className="app-field__label">{t('Telefone')}</span>
-          <input value={phone} onChange={(event) => setPhone(event.target.value)} className="app-input" />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Telefone')}</span>
+          <input value={phone} onChange={(event) => setPhone(event.target.value)} className={formClasses.input} />
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Faixa')}</span>
-          <select value={belt} onChange={(event) => setBelt(event.target.value)} className="app-select">
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Faixa')}</span>
+          <select value={belt} onChange={(event) => setBelt(event.target.value)} className={formClasses.select}>
             {staffBeltPresets.map((entry) => <option key={entry} value={entry}>{beltLabel(entry)}</option>)}
           </select>
         </label>
-        <label className="app-field">
-          <span className="app-field__label">{t('Grau')}</span>
-          <input type="number" min={0} value={grade} onChange={(event) => setGrade(Number(event.target.value))} className="app-input" />
+        <label className={formClasses.field}>
+          <span className={formClasses.label}>{t('Grau')}</span>
+          <input type="number" min={0} value={grade} onChange={(event) => setGrade(Number(event.target.value))} className={formClasses.input} />
         </label>
-      </div>
+      </>
+    );
+    const blockedByEmptyNetwork = isSuperAdmin && !hasAnyAcademy && role !== 'superadmin';
+    const submitLabel = userBusy ? t('Criando...') : (isSuperAdmin ? t('Criar acesso') : t('Cadastrar professor'));
 
-      {isSuperAdmin && !hasAnyAcademy && role !== 'superadmin' ? (
-        <div className="app-empty mt-6">{t('Crie a primeira unidade antes de cadastrar acessos vinculados a unidades.')}</div>
-      ) : null}
+    if (formLook === 'redesign') {
+      return (
+        <section className="lv-section rd-academy__section">
+          <SectionHead kicker={kicker} title={title} />
+          <form onSubmit={handleCreateUser} className="lv-card rd-academy__form">
+            {feedback}
+            <div className="rd-academy__fields">{fields}</div>
+            <button type="submit" disabled={userBusy} className="lv-btn lv-btn--primary rd-academy__submit">
+              <UserPlus size={18} aria-hidden="true" />
+              {submitLabel}
+            </button>
+          </form>
+        </section>
+      );
+    }
 
-      <button type="submit" disabled={userBusy || (isSuperAdmin && !hasAnyAcademy && role !== 'superadmin')} className="app-button app-button--gold mt-6">
-        <UserPlus size={16} />
-        {userBusy ? t('Criando...') : (isSuperAdmin ? t('Criar acesso') : t('Cadastrar professor'))}
-      </button>
-    </form>
-  );
+    return (
+      <form onSubmit={handleCreateUser} className="app-panel app-panel-pad">
+        <div className="flex items-center gap-3">
+          <div className="app-icon-shell">
+            <UserPlus size={18} />
+          </div>
+          <div>
+            <p className="app-section-label">{kicker}</p>
+            <h2 className="text-xl font-bold">{title}</h2>
+          </div>
+        </div>
 
-  // ---- Numeros da unidade (Academia do Head Coach) ----
+        <div className="mt-6 space-y-4">
+          {feedback}
+        </div>
+
+        <div className="mt-6 app-grid-2">
+          {fields}
+        </div>
+
+        {blockedByEmptyNetwork ? (
+          <div className="app-empty mt-6">{t('Crie a primeira unidade antes de cadastrar acessos vinculados a unidades.')}</div>
+        ) : null}
+
+        <button type="submit" disabled={userBusy || blockedByEmptyNetwork} className="app-button app-button--gold mt-6">
+          <UserPlus size={16} />
+          {submitLabel}
+        </button>
+      </form>
+    );
+  };
+
+  // ---- Academia do professor e do Head Coach (visual novo: views/redesign/academy.css) ----
+  const shell = useRedesignShell();
+  const tilesRef = useRef<HTMLDivElement | null>(null);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
   const unitEmptyLabel = describeUnitStatisticsEmpty(unitStatistics, rankingAttendancesError);
 
   const renderUnitNumbers = () => {
@@ -806,63 +1000,84 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       return null;
     }
 
-    return (
-      <section className="academy-mobile__section academy-insight">
-        <div className="academy-insight__head">
-          <div>
-            <p className="academy-mobile__section-label">{t('Números da unidade')}</p>
-            <p className="academy-insight__hint">
-              {unitStatistics.periodLabel}
-              {unitStatistics.usesClassCounterFallback ? ` · ${t('via contador da aula')}` : ''}
-            </p>
-          </div>
+    // Sem aula com limite de vagas no periodo a ocupacao nao e medida: "—", nao "0%".
+    const occupancyMeasured = unitStatistics.occupancyClassCount > 0;
+    const occupancyFill = occupancyMeasured
+      ? (Math.min(100, Math.max(0, unitStatistics.occupancyRate)) / 100) * OCCUPANCY_RING_LENGTH
+      : 0;
 
-          <div className="academy-insight__chips" role="group" aria-label={t('Periodo das estatisticas')}>
-            {FOCUS_PERIOD_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={statsPeriod === option.value}
-                onClick={() => changeStatsPeriod(option.value)}
-                className={`academy-insight__chip ${statsPeriod === option.value ? 'is-active' : ''}`}
-              >
-                {t(option.label)}
-              </button>
-            ))}
-          </div>
+    return (
+      <section className="lv-card lv-glass-hero rd-academy__numbers" aria-label={t('Números da unidade')}>
+        <span className="lv-glass-hero__sheen" aria-hidden="true" />
+        <p className="rd-academy__cap">
+          {t('Números da unidade')} · {unitStatistics.periodLabel}
+          {unitStatistics.usesClassCounterFallback ? ` · ${t('via contador da aula')}` : ''}
+        </p>
+
+        <div className="lv-chip-row rd-academy__periods" role="group" aria-label={t('Periodo das estatisticas')}>
+          {FOCUS_PERIOD_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={statsPeriod === option.value}
+              onClick={() => changeStatsPeriod(option.value)}
+              className={`lv-chip-btn rd-academy__period${statsPeriod === option.value ? ' is-active' : ''}`}
+            >
+              {t(option.label)}
+            </button>
+          ))}
         </div>
 
         {unitStatistics.timeZoneWarning ? (
-          <div className="app-alert app-alert--warning">{unitStatistics.timeZoneWarning}</div>
+          <p className="rd-academy__warning" role="alert">{unitStatistics.timeZoneWarning}</p>
         ) : null}
 
-        <div className="academy-mobile__stats">
-          <article className="academy-mobile__stat-card">
-            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.totalAttendances)}</p>
-            <p className="academy-mobile__stat-label">{t('Presenças')}</p>
-          </article>
+        <div className="rd-academy__kpis">
+          <div className="rd-academy__kpi">
+            <div className="rd-academy__kpi-copy">
+              <span className="rd-academy__kpi-value"><CountNumber value={unitStatistics.totalAttendances} /></span>
+              <span className="rd-academy__kpi-label">{t('Presenças')}</span>
+            </div>
+          </div>
 
-          <article className="academy-mobile__stat-card">
-            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.finishedClassCount)}</p>
-            <p className="academy-mobile__stat-label">{t('Aulas realizadas')}</p>
-          </article>
+          <div className="rd-academy__kpi">
+            <div className="rd-academy__kpi-copy">
+              <span className="rd-academy__kpi-value"><CountNumber value={unitStatistics.finishedClassCount} /></span>
+              <span className="rd-academy__kpi-label">{t('Aulas realizadas')}</span>
+            </div>
+          </div>
 
-          <article className="academy-mobile__stat-card">
-            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.avgPerClass)}</p>
-            <p className="academy-mobile__stat-label">{t('Média/aula')}</p>
-          </article>
+          <div className="rd-academy__kpi">
+            <div className="rd-academy__kpi-copy">
+              <span className="rd-academy__kpi-value"><CountNumber value={unitStatistics.avgPerClass} /></span>
+              <span className="rd-academy__kpi-label">{t('Média/aula')}</span>
+            </div>
+          </div>
 
-          <article className="academy-mobile__stat-card">
-            {/* Sem aula com limite de vagas no periodo a ocupacao nao e medida: "—", nao "0%". */}
-            <p className="academy-mobile__stat-value">
-              {unitStatistics.occupancyClassCount > 0 ? `${unitStatistics.occupancyRate}%` : '—'}
-            </p>
-            <p className="academy-mobile__stat-label">{t('Ocupação média')}</p>
-          </article>
+          <div className="rd-academy__kpi">
+            <svg className="rd-academy__ring" viewBox="0 0 40 40" aria-hidden="true">
+              <circle className="rd-academy__ring-track" cx="20" cy="20" r={OCCUPANCY_RING_RADIUS} />
+              {occupancyFill > 0 ? (
+                <circle
+                  className="rd-academy__ring-fill"
+                  cx="20"
+                  cy="20"
+                  r={OCCUPANCY_RING_RADIUS}
+                  strokeDasharray={`${occupancyFill.toFixed(1)} ${OCCUPANCY_RING_LENGTH.toFixed(1)}`}
+                />
+              ) : null}
+            </svg>
+            <div className="rd-academy__kpi-copy">
+              <span className="rd-academy__kpi-value">
+                {occupancyMeasured ? <CountNumber value={unitStatistics.occupancyRate} suffix="%" /> : '—'}
+              </span>
+              <span className="rd-academy__kpi-label">{t('Ocupação média')}</span>
+            </div>
+          </div>
         </div>
 
         {unitStatistics.totalAttendances === 0 ? (
-          <p className="academy-insight__hint">{unitEmptyLabel}</p>
+          <p className="rd-academy__note">{unitEmptyLabel}</p>
         ) : null}
       </section>
     );
@@ -874,39 +1089,37 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     }
 
     return (
-      <div className="academy-unit__pair">
-        <section className="academy-mobile__section academy-unit__card">
-          <p className="academy-mobile__section-label">
-            {t('Dias mais frequentados')}
-            {unitStatistics.peakWeekday ? ` · ${t('pico {label}', { label: unitStatistics.peakWeekday.label })}` : ''}
-          </p>
-          <FocusBarList
-            className="academy-bars"
-            emptyLabel={unitEmptyLabel}
-            items={unitStatistics.byWeekday.map((bucket) => ({
-              key: bucket.key,
-              label: bucket.label,
-              value: bucket.attendances,
-              caption: t('{count} aulas', { count: formatNumber(bucket.classCount) }),
-            }))}
+      <div className="rd-academy__pair">
+        <section className="lv-section rd-academy__section">
+          <SectionHead
+            title={t('Dias mais frequentados')}
+            extra={unitStatistics.peakWeekday ? (
+              <span className="lv-chip rd-academy__peak">{t('pico {label}', { label: unitStatistics.peakWeekday.label })}</span>
+            ) : null}
           />
+          <div className="lv-card rd-academy__chart">
+            <UnitBars
+              items={unitStatistics.byWeekday}
+              peakKey={unitStatistics.peakWeekday?.key}
+              emptyLabel={unitEmptyLabel}
+            />
+          </div>
         </section>
 
-        <section className="academy-mobile__section academy-unit__card">
-          <p className="academy-mobile__section-label">
-            {t('Horários de pico')}
-            {unitStatistics.peakHour ? ` · ${unitStatistics.peakHour.label}` : ''}
-          </p>
-          <FocusBarList
-            className="academy-bars"
-            emptyLabel={unitEmptyLabel}
-            items={unitStatistics.byHour.slice(0, 6).map((bucket) => ({
-              key: bucket.key,
-              label: bucket.label,
-              value: bucket.attendances,
-              caption: t('{count} aulas', { count: formatNumber(bucket.classCount) }),
-            }))}
+        <section className="lv-section rd-academy__section">
+          <SectionHead
+            title={t('Horários de pico')}
+            extra={unitStatistics.peakHour ? (
+              <span className="lv-chip rd-academy__peak">{unitStatistics.peakHour.label}</span>
+            ) : null}
           />
+          <div className="lv-card rd-academy__chart">
+            <UnitBars
+              items={unitStatistics.byHour.slice(0, 6)}
+              peakKey={unitStatistics.peakHour?.key}
+              emptyLabel={unitEmptyLabel}
+            />
+          </div>
         </section>
       </div>
     );
@@ -918,54 +1131,191 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     }
 
     const visibleBelts = unitStatistics.belts.filter((belt) => belt.total > 0);
+    const trend = unitStatistics.monthlyTrend;
+    const trendMax = trend.reduce((largest, bucket) => Math.max(largest, bucket.attendances), 0);
+    const trendSummary = trend
+      .map((bucket) => `${bucket.label}: ${formatNumber(bucket.attendances)}`)
+      .join(', ');
 
     return (
-      <div className="academy-unit__pair">
-        <section className="academy-mobile__section academy-unit__card">
-          <p className="academy-mobile__section-label">{t('Faixas dos alunos ativos')}</p>
-          {visibleBelts.length > 0 ? (
-            <>
-              <div className="academy-unit__belt-strip" aria-hidden="true">
-                {visibleBelts.map((belt) => (
-                  <span key={belt.key} style={{ flexGrow: belt.total, background: belt.color }} />
-                ))}
-              </div>
-              <ul className="academy-unit__belts">
-                {visibleBelts.map((belt) => (
-                  <li key={belt.key} className="academy-unit__belt">
-                    <span className="academy-unit__belt-dot" style={{ background: belt.color }} aria-hidden="true" />
-                    <span className="academy-unit__belt-name">{belt.label}</span>
-                    <strong className="academy-unit__belt-count">{formatNumber(belt.total)}</strong>
-                    <span className="academy-unit__belt-share">{belt.share}%</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <div className="app-empty">{t('Nenhum aluno ativo nesta unidade.')}</div>
-          )}
+      <div className="rd-academy__pair">
+        <section className="lv-section rd-academy__section">
+          <SectionHead title={t('Faixas dos alunos ativos')} />
+          <div className="lv-card rd-academy__belts">
+            {visibleBelts.length > 0 ? (
+              <>
+                <div className="rd-academy__belt-strip" aria-hidden="true">
+                  {visibleBelts.map((belt) => (
+                    <span key={belt.key} style={{ flexGrow: belt.total, background: belt.color }} />
+                  ))}
+                </div>
+                <ul className="rd-academy__belt-legend">
+                  {visibleBelts.map((belt) => (
+                    <li key={belt.key} className="rd-academy__belt">
+                      <span className="rd-academy__belt-swatch" style={{ background: belt.color }} aria-hidden="true" />
+                      <span className="rd-academy__belt-name">{belt.label}</span>
+                      <strong>{formatNumber(belt.total)}</strong>
+                      <span className="rd-academy__belt-share">{belt.share}%</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="rd-academy__empty">{t('Nenhum aluno ativo nesta unidade.')}</p>
+            )}
+          </div>
         </section>
 
-        <section className="academy-mobile__section academy-unit__card">
-          <p className="academy-mobile__section-label">{t('Tendência mensal')}</p>
-          <FocusBarList
-            className="academy-bars"
-            emptyLabel={unitEmptyLabel}
-            items={unitStatistics.monthlyTrend.map((bucket) => ({
-              key: bucket.key,
-              label: bucket.label,
-              value: bucket.attendances,
-            }))}
-          />
+        <section className="lv-section rd-academy__section">
+          <SectionHead title={t('Tendência mensal')} />
+          <div className="lv-card rd-academy__chart">
+            {trend.length > 0 ? (
+              <div
+                className="rd-academy__columns"
+                style={{ '--count': trend.length } as React.CSSProperties}
+                role="img"
+                aria-label={`${t('Tendência mensal')}: ${trendSummary}`}
+              >
+                {trend.map((bucket, index) => {
+                  const height = trendMax > 0
+                    ? Math.max(4, Math.round((bucket.attendances / trendMax) * TREND_COLUMN_MAX_HEIGHT))
+                    : 4;
+                  const [month, year] = bucket.label.split('/');
+                  return (
+                    <div
+                      key={bucket.key}
+                      className={`rd-academy__column${index === trend.length - 1 ? ' is-current' : ''}`}
+                      aria-hidden="true"
+                    >
+                      <span className="rd-academy__column-value">{formatNumber(bucket.attendances)}</span>
+                      <span
+                        className="rd-academy__column-bar"
+                        style={{ '--h': `${height}px`, animationDelay: `${120 + index * 60}ms` } as React.CSSProperties}
+                      />
+                      <span className="rd-academy__column-label">
+                        {month}
+                        {year ? <small>{year}</small> : null}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="rd-academy__empty">{unitEmptyLabel}</p>
+            )}
+          </div>
         </section>
       </div>
     );
   };
 
+  const renderUnitTiles = () => (
+    <div ref={tilesRef} className="rd-academy__tiles">
+      <article className="lv-card rd-academy__tile">
+        <span className="rd-academy__tile-value"><CountNumber value={sortedInstructors.length} /></span>
+        <span className="rd-academy__tile-label">{t('Instrutores')}</span>
+      </article>
+      <article className="lv-card rd-academy__tile">
+        <span className="rd-academy__tile-value"><CountNumber value={activeStudents.length} /></span>
+        <span className="rd-academy__tile-label">{t('Alunos ativos')}</span>
+      </article>
+      <article className="lv-card rd-academy__tile">
+        <span className="rd-academy__tile-value"><CountNumber value={inactiveStudents.length} /></span>
+        <span className="rd-academy__tile-label">{t('Alunos inativos')}</span>
+      </article>
+      <article className="lv-card rd-academy__tile">
+        <span className="rd-academy__tile-value"><CountNumber value={activeClasses} /></span>
+        <span className="rd-academy__tile-label">{t('Aulas ativas')}</span>
+      </article>
+    </div>
+  );
+
+  const renderInstructorTeam = () => (
+    <section className="lv-section rd-academy__section">
+      <SectionHead title={t('Equipe de instrutores')} />
+      {unitStatistics ? (
+        <p className="rd-academy__hint">
+          {t('Aulas e presenças de cada professor · {period}', { period: unitStatistics.periodLabel })}
+        </p>
+      ) : null}
+
+      <label className="lv-search rd-academy__search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search"
+          value={peopleSearch}
+          onChange={(event) => setPeopleSearch(event.target.value)}
+          placeholder={t('Buscar pessoas')}
+          aria-label={t('Buscar pessoas da academia')}
+        />
+      </label>
+
+      <div className="lv-list rd-academy__people">
+        {filteredInstructors.length > 0 ? (
+          filteredInstructors.map((entry) => {
+            // O Head Coach edita os professores da propria unidade (nunca superadmins).
+            const editable = actsAsHeadCoach && entry.role === 'professor' && Boolean(onUpdateInstructor);
+            const isEntryHeadCoach = isUnitHeadCoach(entry, managedAcademy);
+            const professorStat = unitProfessorStatsById.get(entry.id);
+            const content = (
+              <>
+                <span className="rd-academy__avatar is-ink" aria-hidden="true">{getInitial(entry.displayName)}</span>
+                <span className="rd-academy__person-copy">
+                  <span className="rd-academy__person-name">{entry.displayName}</span>
+                  <span className="rd-academy__person-line">{staffRankLabel(entry)}</span>
+                  {unitStatistics ? (
+                    <span className="rd-academy__person-stats">
+                      {professorStat
+                        ? t('{classes} aulas · {attendances} pres.', {
+                          classes: formatNumber(professorStat.classCount),
+                          attendances: formatNumber(professorStat.totalAttendances),
+                        })
+                        : t('Nenhuma aula no período')}
+                    </span>
+                  ) : null}
+                </span>
+                <span className={`lv-chip rd-academy__role${isEntryHeadCoach ? ' is-head-coach' : ''}`}>
+                  {isEntryHeadCoach ? t('Head Coach') : roleTagLabel(entry.role)}
+                </span>
+                {editable ? <ChevronRight size={18} className="rd-academy__chevron" aria-hidden="true" /> : null}
+              </>
+            );
+
+            return editable ? (
+              <button
+                key={entry.id}
+                type="button"
+                className="rd-academy__person"
+                aria-label={t('Editar {name}', { name: entry.displayName })}
+                onClick={() => {
+                  editReturnScrollRef.current = window.scrollY;
+                  setEditingInstructor(entry);
+                }}
+              >
+                {content}
+              </button>
+            ) : (
+              <div key={entry.id} className="rd-academy__person">
+                {content}
+              </div>
+            );
+          })
+        ) : (
+          <p className="rd-academy__empty">
+            {sortedInstructors.length > 0
+              ? t('Nenhuma pessoa encontrada para essa busca.')
+              : t('Nenhum instrutor vinculado a esta academia ainda.')}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+
   if (editingInstructor && onUpdateInstructor) {
     return (
       <InstructorEditModal
         instructor={editingInstructor}
+        look={isSuperAdmin ? 'classic' : 'redesign'}
         onClose={() => setEditingInstructor(null)}
         onSave={async (payload) => {
           await onUpdateInstructor(payload);
@@ -976,163 +1326,97 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   }
 
   if (!isSuperAdmin) {
+    const showingStudents = managementSection === 'students';
+    const unitLabel = shell.unitLabel || managedAcademy.name;
+    const eyebrow = [unitLabel, actsAsHeadCoach ? t('Head Coach') : t('Professor')].filter(Boolean).join(' · ');
+
     return (
-      <div className="view-shell academy-mobile">
-        <section className="app-panel app-panel-pad">
-          <div className="flex flex-col gap-4">
-            <div>
-              <p className="app-section-label">{t('Academia em foco')}</p>
-              <h2 className="mt-2 text-xl font-bold">{focusLabel}</h2>
-              <p className="mt-2 text-sm text-[color:var(--text-muted)]">{focusDescription}</p>
-            </div>
-            {sectionTabs}
+      <div className="lv-screen rd-academy has-top-backdrop">
+        {/* O amarelo termina nos 4 cartoes; na aba Alunos, nas abas. */}
+        <TopBackdrop
+          key={showingStudents || !hasManagedAcademy ? 'tabs' : 'tiles'}
+          anchorRef={showingStudents || !hasManagedAcademy ? tabsRef : tilesRef}
+        />
+        <ScreenHeader eyebrow={eyebrow} title={t('Academia')} subtitle={focusDescription} />
+
+        <div className="rd-academy__body">
+          <div ref={tabsRef} className="lv-segmented rd-academy__tabs" role="tablist" aria-label={t('Seções da academia')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={managementSection === 'overview'}
+              onClick={() => setManagementSection('overview')}
+              className={managementSection === 'overview' ? 'is-active' : undefined}
+            >
+              {t('Visão geral')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={managementSection === 'students'}
+              onClick={() => setManagementSection('students')}
+              className={managementSection === 'students' ? 'is-active' : undefined}
+            >
+              {t('Alunos')}
+            </button>
           </div>
-        </section>
 
-        {managementSection === 'students' ? (
-          <StudentRoster
-            students={activeRosterUsers}
-            deactivatedStudents={deactivatedRosterUsers}
-            onDeactivateStudent={onDeactivateStudent}
-            onActivateStudent={onActivateStudent}
-            progressionRules={managedAcademy.progressionRules}
-            rankingAttendances={rankingAttendances}
-            classes={classes}
-            academyName={managedAcademy.name}
-            kicker={t('Alunos da academia')}
-            title={t('Todos os alunos da sua unidade com filtros e leitura rápida.')}
-            description={t('Pesquise por nome, filtre por faixa e grau e abra o detalhe completo de cada aluno.')}
-            emptyResultsMessage={students.length === 0 ? t('Nenhum aluno cadastrado nesta academia.') : t('Nenhum aluno encontrado com os filtros atuais.')}
-            onUpdateStudentBeltGrade={onUpdateStudentBeltGrade}
-            onSetStudentAttendanceBonus={onSetStudentAttendanceBonus}
-            onAdminUpdateStudentProfile={onAdminUpdateStudentProfile}
-            onAdminUpdateStudentTimeline={onAdminUpdateStudentTimeline}
-            onAdminUpdateStudentPhoto={onAdminUpdateStudentPhoto}
-            academies={academies.map((entry) => ({ id: entry.id, name: entry.name }))}
-            viewerRole={isSuperAdmin ? 'superadmin' : 'professor'}
-            onAdminSetUserMemberships={isSuperAdmin ? onAdminSetUserMemberships : undefined}
-          />
-        ) : hasManagedAcademy ? (
-          <>
-            <section className="academy-mobile__stats">
-              <article className="academy-mobile__stat-card">
-                <p className="academy-mobile__stat-value">{sortedInstructors.length}</p>
-                <p className="academy-mobile__stat-label">{t('Instrutores')}</p>
-              </article>
-
-              <article className="academy-mobile__stat-card">
-                <p className="academy-mobile__stat-value">{activeStudents.length}</p>
-                <p className="academy-mobile__stat-label">{t('Alunos ativos')}</p>
-              </article>
-
-              <article className="academy-mobile__stat-card">
-                <p className="academy-mobile__stat-value">{inactiveStudents.length}</p>
-                <p className="academy-mobile__stat-label">{t('Alunos inativos')}</p>
-              </article>
-
-              <article className="academy-mobile__stat-card">
-                <p className="academy-mobile__stat-value">{activeClasses}</p>
-                <p className="academy-mobile__stat-label">{t('Aulas ativas')}</p>
-              </article>
-            </section>
-
-            {renderUnitNumbers()}
-            {renderUnitRhythm()}
-
-            <section className="academy-mobile__section">
-              <div className="academy-mobile__section-head">
-                <div>
-                  <p className="academy-mobile__section-label">{t('Equipe de instrutores')}</p>
-                  {unitStatistics ? (
-                    <p className="academy-insight__hint">
-                      {t('Aulas e presenças de cada professor · {period}', { period: unitStatistics.periodLabel })}
-                    </p>
-                  ) : null}
-                </div>
-                <input
-                  type="search"
-                  value={peopleSearch}
-                  onChange={(event) => setPeopleSearch(event.target.value)}
-                  className="app-input academy-mobile__search-input"
-                  placeholder={t('Buscar pessoas')}
-                  aria-label={t('Buscar pessoas da academia')}
-                />
-              </div>
-
-              <div className="academy-mobile__list">
-                {filteredInstructors.length > 0 ? (
-                  filteredInstructors.map((entry) => {
-                    // O Head Coach edita os professores da propria unidade (nunca superadmins).
-                    const editable = actsAsHeadCoach && entry.role === 'professor' && Boolean(onUpdateInstructor);
-                    const isEntryHeadCoach = isUnitHeadCoach(entry, managedAcademy);
-                    const professorStat = unitProfessorStatsById.get(entry.id);
-                    return (
-                      <article
-                        key={entry.id}
-                        className={`academy-mobile__instructor-card${editable ? ' academy-mobile__instructor-card--clickable' : ''}`}
-                        role={editable ? 'button' : undefined}
-                        tabIndex={editable ? 0 : undefined}
-                        aria-label={editable ? t('Editar {name}', { name: entry.displayName }) : undefined}
-                        onClick={editable ? () => setEditingInstructor(entry) : undefined}
-                        onKeyDown={editable ? (event) => event.key === 'Enter' && setEditingInstructor(entry) : undefined}
-                      >
-                        <div className="academy-mobile__avatar" aria-hidden="true">{getInitial(entry.displayName)}</div>
-
-                        <div className="academy-mobile__instructor-copy">
-                          <p className="academy-mobile__instructor-name">{entry.displayName}</p>
-                          <p className="academy-mobile__instructor-rank">{staffRankLabel(entry)}</p>
-                          {unitStatistics ? (
-                            <p className="academy-mobile__instructor-stats">
-                              {professorStat
-                                ? t('{classes} aulas · {attendances} pres.', {
-                                  classes: formatNumber(professorStat.classCount),
-                                  attendances: formatNumber(professorStat.totalAttendances),
-                                })
-                                : t('Nenhuma aula no período')}
-                            </p>
-                          ) : null}
-                        </div>
-
-                        <span className={`academy-mobile__role-tag${isEntryHeadCoach ? ' academy-mobile__role-tag--head-coach' : ''}`}>
-                          {isEntryHeadCoach ? t('Head Coach') : roleTagLabel(entry.role)}
-                        </span>
-                      </article>
-                    );
-                  })
-                ) : sortedInstructors.length > 0 ? (
-                  <div className="academy-mobile__empty">{t('Nenhuma pessoa encontrada para essa busca.')}</div>
-                ) : (
-                  <div className="academy-mobile__empty">{t('Nenhum instrutor vinculado a esta academia ainda.')}</div>
-                )}
-              </div>
-            </section>
-
-            {renderUnitProfile()}
-
-            <AcademyAttendancePanels
-              students={students}
-              attendances={rankingAttendances}
-              attendancesError={rankingAttendancesError}
-              classes={classes}
-              academyId={managedAcademy.id}
-              timeZone={managedAcademy.timezone}
+          {showingStudents ? (
+            <StudentRoster
+              students={activeRosterUsers}
+              deactivatedStudents={deactivatedRosterUsers}
+              onDeactivateStudent={onDeactivateStudent}
+              onActivateStudent={onActivateStudent}
               progressionRules={managedAcademy.progressionRules}
+              rankingAttendances={rankingAttendances}
+              classes={classes}
+              academyName={managedAcademy.name}
+              kicker={t('Alunos da academia')}
+              title={t('Todos os alunos da sua unidade com filtros e leitura rápida.')}
+              description={t('Pesquise por nome, filtre por faixa e grau e abra o detalhe completo de cada aluno.')}
+              emptyResultsMessage={students.length === 0 ? t('Nenhum aluno cadastrado nesta academia.') : t('Nenhum aluno encontrado com os filtros atuais.')}
+              onUpdateStudentBeltGrade={onUpdateStudentBeltGrade}
+              onSetStudentAttendanceBonus={onSetStudentAttendanceBonus}
+              onAdminUpdateStudentProfile={onAdminUpdateStudentProfile}
+              onAdminUpdateStudentTimeline={onAdminUpdateStudentTimeline}
+              onAdminUpdateStudentPhoto={onAdminUpdateStudentPhoto}
+              academies={academies.map((entry) => ({ id: entry.id, name: entry.name }))}
+              viewerRole="professor"
             />
+          ) : hasManagedAcademy ? (
+            <>
+              {renderUnitNumbers()}
+              {renderUnitTiles()}
+              {renderUnitRhythm()}
+              {renderInstructorTeam()}
+              {renderUnitProfile()}
 
-            {actsAsHeadCoach ? (
-              <>
-                {renderAcademySettingsForm()}
-                {renderCreateUserForm()}
-              </>
-            ) : null}
-          </>
-        ) : (
-          <section className="academy-mobile__section">
-            <div className="academy-mobile__empty">
-              {t('Selecione uma unidade para visualizar equipe e operação local.')}
+              <AcademyAttendancePanels
+                look="redesign"
+                students={students}
+                attendances={rankingAttendances}
+                attendancesError={rankingAttendancesError}
+                classes={classes}
+                academyId={managedAcademy.id}
+                timeZone={managedAcademy.timezone}
+                progressionRules={managedAcademy.progressionRules}
+              />
+
+              {actsAsHeadCoach ? (
+                <div className="rd-academy__pair">
+                  {renderAcademySettingsForm()}
+                  {renderCreateUserForm()}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div className="lv-card">
+              <p className="rd-academy__empty">
+                {t('Selecione uma unidade para visualizar equipe e operação local.')}
+              </p>
             </div>
-          </section>
-        )}
+          )}
+        </div>
       </div>
     );
   }

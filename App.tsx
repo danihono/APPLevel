@@ -3345,7 +3345,7 @@ const App: React.FC = () => {
   const ownHeaderTabs = isSuperadminNetworkView
     ? []
     : isStaff
-      ? ['home', 'calendar', 'notifications', 'learning', 'profile']
+      ? ['home', 'calendar', 'management', 'notifications', 'learning', 'profile']
       : ['home', 'calendar', 'evolution', 'graduation', 'competition', 'notifications', 'learning', 'profile'];
   const screenOwnsHeader = !isFirstAcademySetup && ownHeaderTabs.includes(contentTab);
   const shellValue: RedesignShellValue = {
