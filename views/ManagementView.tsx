@@ -8,10 +8,12 @@ import { Building2, Save, Settings2, ShieldCheck, UserPlus, Users } from 'lucide
 import type { FirestoreEntity } from '../services/firebase/data';
 import type { AcademyRecord, AttendanceRecord, ClassRecord, UserRecord } from '../services/firebase/models';
 import AcademyAttendancePanels from '../components/AcademyAttendancePanels';
+import FocusBarList from '../components/FocusBarList';
 import InstructorEditModal from '../components/InstructorEditModal';
 import StudentRoster from '../components/StudentRoster';
 import { useConfirm } from '../components/ConfirmDialog';
-import { isValidTimeZone } from '../calendarUtils';
+import { FOCUS_PERIOD_OPTIONS, isValidTimeZone, type FocusPeriodPreset } from '../calendarUtils';
+import { computeUnitStatistics, describeUnitStatisticsEmpty, formatNumber } from '../unitStatistics';
 import { UserRole, type UserVideo } from '../types';
 import { t } from '../i18n';
 
@@ -42,6 +44,12 @@ interface ManagementViewProps {
   isHeadCoach?: boolean;
   /** Superadmin nomeia/remove o Head Coach da unidade em foco. */
   onSetAcademyHeadCoach?: (payload: { academyId: string; userId: string | null }) => Promise<void>;
+  /**
+   * Periodo dos numeros da unidade (so o Head Coach ve). Vive no App porque dimensiona a
+   * assinatura de presencas no Firestore; sem ele a tela guarda o periodo sozinha.
+   */
+  focusPeriod?: FocusPeriodPreset;
+  onFocusPeriodChange?: (preset: FocusPeriodPreset) => void;
   onCreateAcademy: (payload: {
     name: string;
     slug?: string;
@@ -235,6 +243,8 @@ const ManagementView: React.FC<ManagementViewProps> = ({
   onUpdateInstructor,
   isHeadCoach = false,
   onSetAcademyHeadCoach,
+  focusPeriod,
+  onFocusPeriodChange,
 }) => {
   const canManage = userRole === UserRole.PROFESSOR || userRole === UserRole.SUPERADMIN;
   const isSuperAdmin = userRole === UserRole.SUPERADMIN;
@@ -312,6 +322,27 @@ const ManagementView: React.FC<ManagementViewProps> = ({
       return left.displayName.localeCompare(right.displayName, 'pt-BR');
     })
   ), [instructors, managedAcademy]);
+  // Numeros da unidade (so o Head Coach): mesma conta da Central do superadmin, no periodo
+  // escolhido nos chips. Sem o periodo vindo do App, a tela guarda o seu.
+  const [localStatsPeriod, setLocalStatsPeriod] = useState<FocusPeriodPreset>('3m');
+  const statsPeriod = focusPeriod ?? localStatsPeriod;
+  const changeStatsPeriod = onFocusPeriodChange ?? setLocalStatsPeriod;
+  const unitStatistics = useMemo(() => (
+    actsAsHeadCoach
+      ? computeUnitStatistics({
+        academyId: managedAcademy.id,
+        timeZone: managedAcademy.timezone,
+        attendances: rankingAttendances,
+        classes,
+        users: managedUsers,
+        period: statsPeriod,
+      })
+      : null
+  ), [actsAsHeadCoach, classes, managedAcademy.id, managedAcademy.timezone, managedUsers, rankingAttendances, statsPeriod]);
+  const unitProfessorStatsById = useMemo(
+    () => new Map((unitStatistics?.professors ?? []).map((professor) => [professor.id, professor])),
+    [unitStatistics],
+  );
   const masterBlackSectionRef = useRef<HTMLElement | null>(null);
 
   const confirm = useConfirm();
@@ -556,7 +587,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     : isAwaitingAcademyFocus
       ? t('Escolha uma unidade para editar configurações, acompanhar alunos e ajustar regras locais.')
       : actsAsHeadCoach
-        ? t('Você é o Head Coach desta unidade: ajuste a unidade e cuide da equipe de professores.')
+        ? t('Você é o Head Coach desta unidade: acompanhe os números, ajuste a unidade e cuide da equipe de professores.')
         : t('Ajuste operação, equipe e regras da unidade em foco.');
   const filteredInstructors = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase('pt-BR');
@@ -767,6 +798,170 @@ const ManagementView: React.FC<ManagementViewProps> = ({
     </form>
   );
 
+  // ---- Numeros da unidade (Academia do Head Coach) ----
+  const unitEmptyLabel = describeUnitStatisticsEmpty(unitStatistics, rankingAttendancesError);
+
+  const renderUnitNumbers = () => {
+    if (!unitStatistics) {
+      return null;
+    }
+
+    return (
+      <section className="academy-mobile__section academy-insight">
+        <div className="academy-insight__head">
+          <div>
+            <p className="academy-mobile__section-label">{t('Números da unidade')}</p>
+            <p className="academy-insight__hint">
+              {unitStatistics.periodLabel}
+              {unitStatistics.usesClassCounterFallback ? ` · ${t('via contador da aula')}` : ''}
+            </p>
+          </div>
+
+          <div className="academy-insight__chips" role="group" aria-label={t('Periodo das estatisticas')}>
+            {FOCUS_PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={statsPeriod === option.value}
+                onClick={() => changeStatsPeriod(option.value)}
+                className={`academy-insight__chip ${statsPeriod === option.value ? 'is-active' : ''}`}
+              >
+                {t(option.label)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {unitStatistics.timeZoneWarning ? (
+          <div className="app-alert app-alert--warning">{unitStatistics.timeZoneWarning}</div>
+        ) : null}
+
+        <div className="academy-mobile__stats">
+          <article className="academy-mobile__stat-card">
+            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.totalAttendances)}</p>
+            <p className="academy-mobile__stat-label">{t('Presenças')}</p>
+          </article>
+
+          <article className="academy-mobile__stat-card">
+            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.finishedClassCount)}</p>
+            <p className="academy-mobile__stat-label">{t('Aulas realizadas')}</p>
+          </article>
+
+          <article className="academy-mobile__stat-card">
+            <p className="academy-mobile__stat-value">{formatNumber(unitStatistics.avgPerClass)}</p>
+            <p className="academy-mobile__stat-label">{t('Média/aula')}</p>
+          </article>
+
+          <article className="academy-mobile__stat-card">
+            {/* Sem aula com limite de vagas no periodo a ocupacao nao e medida: "—", nao "0%". */}
+            <p className="academy-mobile__stat-value">
+              {unitStatistics.occupancyClassCount > 0 ? `${unitStatistics.occupancyRate}%` : '—'}
+            </p>
+            <p className="academy-mobile__stat-label">{t('Ocupação média')}</p>
+          </article>
+        </div>
+
+        {unitStatistics.totalAttendances === 0 ? (
+          <p className="academy-insight__hint">{unitEmptyLabel}</p>
+        ) : null}
+      </section>
+    );
+  };
+
+  const renderUnitRhythm = () => {
+    if (!unitStatistics) {
+      return null;
+    }
+
+    return (
+      <div className="academy-unit__pair">
+        <section className="academy-mobile__section academy-unit__card">
+          <p className="academy-mobile__section-label">
+            {t('Dias mais frequentados')}
+            {unitStatistics.peakWeekday ? ` · ${t('pico {label}', { label: unitStatistics.peakWeekday.label })}` : ''}
+          </p>
+          <FocusBarList
+            className="academy-bars"
+            emptyLabel={unitEmptyLabel}
+            items={unitStatistics.byWeekday.map((bucket) => ({
+              key: bucket.key,
+              label: bucket.label,
+              value: bucket.attendances,
+              caption: t('{count} aulas', { count: formatNumber(bucket.classCount) }),
+            }))}
+          />
+        </section>
+
+        <section className="academy-mobile__section academy-unit__card">
+          <p className="academy-mobile__section-label">
+            {t('Horários de pico')}
+            {unitStatistics.peakHour ? ` · ${unitStatistics.peakHour.label}` : ''}
+          </p>
+          <FocusBarList
+            className="academy-bars"
+            emptyLabel={unitEmptyLabel}
+            items={unitStatistics.byHour.slice(0, 6).map((bucket) => ({
+              key: bucket.key,
+              label: bucket.label,
+              value: bucket.attendances,
+              caption: t('{count} aulas', { count: formatNumber(bucket.classCount) }),
+            }))}
+          />
+        </section>
+      </div>
+    );
+  };
+
+  const renderUnitProfile = () => {
+    if (!unitStatistics) {
+      return null;
+    }
+
+    const visibleBelts = unitStatistics.belts.filter((belt) => belt.total > 0);
+
+    return (
+      <div className="academy-unit__pair">
+        <section className="academy-mobile__section academy-unit__card">
+          <p className="academy-mobile__section-label">{t('Faixas dos alunos ativos')}</p>
+          {visibleBelts.length > 0 ? (
+            <>
+              <div className="academy-unit__belt-strip" aria-hidden="true">
+                {visibleBelts.map((belt) => (
+                  <span key={belt.key} style={{ flexGrow: belt.total, background: belt.color }} />
+                ))}
+              </div>
+              <ul className="academy-unit__belts">
+                {visibleBelts.map((belt) => (
+                  <li key={belt.key} className="academy-unit__belt">
+                    <span className="academy-unit__belt-dot" style={{ background: belt.color }} aria-hidden="true" />
+                    <span className="academy-unit__belt-name">{belt.label}</span>
+                    <strong className="academy-unit__belt-count">{formatNumber(belt.total)}</strong>
+                    <span className="academy-unit__belt-share">{belt.share}%</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="app-empty">{t('Nenhum aluno ativo nesta unidade.')}</div>
+          )}
+        </section>
+
+        <section className="academy-mobile__section academy-unit__card">
+          <p className="academy-mobile__section-label">{t('Tendência mensal')}</p>
+          <FocusBarList
+            className="academy-bars"
+            emptyLabel={unitEmptyLabel}
+            items={unitStatistics.monthlyTrend.map((bucket) => ({
+              key: bucket.key,
+              label: bucket.label,
+              value: bucket.attendances,
+            }))}
+          />
+        </section>
+      </div>
+    );
+  };
+
   if (editingInstructor && onUpdateInstructor) {
     return (
       <InstructorEditModal
@@ -841,9 +1036,19 @@ const ManagementView: React.FC<ManagementViewProps> = ({
               </article>
             </section>
 
+            {renderUnitNumbers()}
+            {renderUnitRhythm()}
+
             <section className="academy-mobile__section">
               <div className="academy-mobile__section-head">
-                <p className="academy-mobile__section-label">{t('Equipe de instrutores')}</p>
+                <div>
+                  <p className="academy-mobile__section-label">{t('Equipe de instrutores')}</p>
+                  {unitStatistics ? (
+                    <p className="academy-insight__hint">
+                      {t('Aulas e presenças de cada professor · {period}', { period: unitStatistics.periodLabel })}
+                    </p>
+                  ) : null}
+                </div>
                 <input
                   type="search"
                   value={peopleSearch}
@@ -860,6 +1065,7 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                     // O Head Coach edita os professores da propria unidade (nunca superadmins).
                     const editable = actsAsHeadCoach && entry.role === 'professor' && Boolean(onUpdateInstructor);
                     const isEntryHeadCoach = isUnitHeadCoach(entry, managedAcademy);
+                    const professorStat = unitProfessorStatsById.get(entry.id);
                     return (
                       <article
                         key={entry.id}
@@ -875,6 +1081,16 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                         <div className="academy-mobile__instructor-copy">
                           <p className="academy-mobile__instructor-name">{entry.displayName}</p>
                           <p className="academy-mobile__instructor-rank">{staffRankLabel(entry)}</p>
+                          {unitStatistics ? (
+                            <p className="academy-mobile__instructor-stats">
+                              {professorStat
+                                ? t('{classes} aulas · {attendances} pres.', {
+                                  classes: formatNumber(professorStat.classCount),
+                                  attendances: formatNumber(professorStat.totalAttendances),
+                                })
+                                : t('Nenhuma aula no período')}
+                            </p>
+                          ) : null}
                         </div>
 
                         <span className={`academy-mobile__role-tag${isEntryHeadCoach ? ' academy-mobile__role-tag--head-coach' : ''}`}>
@@ -890,6 +1106,8 @@ const ManagementView: React.FC<ManagementViewProps> = ({
                 )}
               </div>
             </section>
+
+            {renderUnitProfile()}
 
             <AcademyAttendancePanels
               students={students}

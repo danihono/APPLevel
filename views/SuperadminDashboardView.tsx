@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { calculateRecentParticipation, PARTICIPATION_WINDOW_MS } from '../attendanceUtils';
 import { subscribeToRecentParticipation } from '../services/firebase/data';
-import { getBeltMeta } from '../beltCatalog';
 import {
   FOCUS_PERIOD_OPTIONS,
-  MONTH_WEEK_HEADER,
-  resolveFocusPeriod,
   type FocusPeriodPreset,
 } from '../calendarUtils';
+import {
+  beltBreakdownConfig,
+  computeUnitStatistics,
+  describeUnitStatisticsEmpty,
+  formatNumber,
+  getDaysSince,
+  normalizeBelt,
+  percentOf,
+  safeToDate,
+  type UnitStatistics,
+} from '../unitStatistics';
+import FocusBarList from '../components/FocusBarList';
 import {
   Activity,
   AlertTriangle,
@@ -55,12 +64,6 @@ import {
 import '../components/redesign/superadmin-central.css';
 
 interface SuperadminDashboardViewProps {
-  /**
-   * 'network' (padrao): Central do superadmin, a rede inteira.
-   * 'unit': Central da unidade do Head Coach — travada numa unidade, sem os blocos de rede
-   * (comparar/ranking/radar de academias) e sem a consulta global de participacao.
-   */
-  scope?: 'network' | 'unit';
   academies: Array<FirestoreEntity<AcademyRecord>>;
   allUsers: Array<FirestoreEntity<UserRecord>>;
   academy: FirestoreEntity<AcademyRecord> | null;
@@ -118,25 +121,11 @@ const roleBreakdownConfig = [
   { role: 'superadmin', label: 'Superadmins' },
 ] as const;
 
-const beltBreakdownConfig = [
-  { key: 'branca', label: 'Branca', color: 'rgba(236, 239, 246, 0.92)' },
-  { key: 'azul', label: 'Azul', color: 'rgba(90, 144, 255, 0.92)' },
-  { key: 'roxa', label: 'Roxa', color: 'rgba(148, 92, 255, 0.9)' },
-  { key: 'marrom', label: 'Marrom', color: 'rgba(172, 109, 72, 0.9)' },
-  { key: 'preta', label: 'Preta', color: 'rgba(42, 44, 51, 0.95)' },
-  { key: 'kids', label: 'Kids', color: 'rgba(120, 199, 115, 0.92)' },
-  { key: 'outras', label: 'Outras', color: 'rgba(196, 151, 70, 0.85)' },
-] as const;
-
 function isMasterBlack(user: FirestoreEntity<UserRecord>) {
   const belt = user.belt.trim().toLowerCase();
   const isBlack = belt === 'black' || belt === 'preta';
   const isLeader = user.role === 'professor' || user.role === 'superadmin';
   return isBlack && isLeader;
-}
-
-function formatNumber(value: number) {
-  return value.toLocaleString(getLocale());
 }
 
 function getStatusLabel(status: AcademyRecord['status']) {
@@ -163,50 +152,6 @@ function getStatusBadgeClass(status: AcademyRecord['status']) {
   }
 }
 
-function percentOf(value: number, total: number) {
-  if (total <= 0) {
-    return 0;
-  }
-
-  return Math.round((value / total) * 100);
-}
-
-function normalizeBelt(belt: string) {
-  const normalized = belt.trim().toLowerCase();
-  const meta = getBeltMeta(normalized);
-
-  if (meta.track === 'kids' && normalized !== 'white' && normalized !== 'branca') {
-    return 'kids';
-  }
-
-  switch (normalized) {
-    case 'white':
-    case 'branca':
-      return 'branca';
-    case 'blue':
-    case 'azul':
-      return 'azul';
-    case 'purple':
-    case 'roxa':
-      return 'roxa';
-    case 'brown':
-    case 'marrom':
-      return 'marrom';
-    case 'black':
-    case 'preta':
-      return 'preta';
-    default:
-      return 'outras';
-  }
-}
-
-function safeToDate(value: { toDate?: () => Date; seconds?: number } | null | undefined): Date | undefined {
-  if (!value) return undefined;
-  if (typeof value.toDate === 'function') return value.toDate();
-  if (typeof value.seconds === 'number') return new Date(value.seconds * 1000);
-  return undefined;
-}
-
 function getLatestDate(candidates: Array<Date | null | undefined>) {
   return candidates.reduce<Date | null>((latest, candidate) => {
     if (!candidate) {
@@ -219,15 +164,6 @@ function getLatestDate(candidates: Array<Date | null | undefined>) {
 
     return latest;
   }, null);
-}
-
-function getDaysSince(date: Date | null) {
-  if (!date) {
-    return null;
-  }
-
-  const difference = Date.now() - date.getTime();
-  return Math.max(0, Math.floor(difference / (1000 * 60 * 60 * 24)));
 }
 
 function getActivityLabel(date: Date | null) {
@@ -248,194 +184,7 @@ function getActivityLabel(date: Date | null) {
   return t('Atividade há {count} dias', { count: daysSince });
 }
 
-const WEEKDAY_SHORT_TO_INDEX: Record<string, number> = {
-  Mon: 0,
-  Tue: 1,
-  Wed: 2,
-  Thu: 3,
-  Fri: 4,
-  Sat: 5,
-  Sun: 6,
-};
-
-const MONTH_LABELS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'] as const;
-
-const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
-
-interface ZonedParts {
-  weekdayIndex: number;
-  hour: number;
-  monthKey: string;
-  monthLabel: string;
-}
-
-function buildZonedFormatter(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    weekday: 'short',
-    hour: '2-digit',
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-  });
-}
-
-interface ResolvedTimeZone {
-  formatter: Intl.DateTimeFormat;
-  timeZone: string;
-  requested: string;
-  isValid: boolean;
-}
-
-// `academy.timezone` e texto livre: valores como "Brasilia", "GMT-3" ou "BRT" fazem o
-// Intl.DateTimeFormat lancar RangeError. Antes isso derrubava a conversao de TODA aula em
-// silencio — dias/horarios/tendencia ficavam zerados mesmo com centenas de aulas. Agora
-// validamos uma vez, caimos para America/Sao_Paulo e avisamos na tela.
-function resolveTimeZone(candidate: string | undefined): ResolvedTimeZone {
-  const requested = (candidate ?? '').trim();
-
-  if (requested) {
-    try {
-      return { formatter: buildZonedFormatter(requested), timeZone: requested, requested, isValid: true };
-    } catch {
-      // valor invalido — segue para o padrao
-    }
-  }
-
-  return {
-    formatter: buildZonedFormatter(DEFAULT_TIME_ZONE),
-    timeZone: DEFAULT_TIME_ZONE,
-    requested,
-    isValid: !requested,
-  };
-}
-
-// Deriva dia-da-semana (0=Seg..6=Dom), hora e mês de uma data NA TIMEZONE da academia.
-// Usa Intl.DateTimeFormat porque getDay()/getHours() usariam o fuso do navegador.
-// Recebe o formatter pronto: são centenas de aulas por cálculo, uma instância só.
-function getZonedParts(date: Date, formatter: Intl.DateTimeFormat): ZonedParts | null {
-  try {
-    const parts = formatter.formatToParts(date);
-
-    const lookup = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-    const weekdayIndex = WEEKDAY_SHORT_TO_INDEX[lookup('weekday')] ?? -1;
-    const hour = Number.parseInt(lookup('hour'), 10) % 24;
-    const monthValue = lookup('month');
-    const yearValue = lookup('year');
-    const monthNumber = Number.parseInt(monthValue, 10);
-
-    if (weekdayIndex < 0 || Number.isNaN(hour) || Number.isNaN(monthNumber)) {
-      return null;
-    }
-
-    return {
-      weekdayIndex,
-      hour,
-      monthKey: `${yearValue}-${monthValue}`,
-      monthLabel: `${t(MONTH_LABELS_PT[monthNumber - 1] ?? '')}/${yearValue.slice(-2)}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-interface FocusBar {
-  key: string;
-  label: string;
-  attendances: number;
-  classCount: number;
-}
-
-interface FocusProfessor {
-  id: string;
-  name: string;
-  classCount: number;
-  totalAttendances: number;
-  avgPerClass: number;
-}
-
-interface FocusBeltSlice {
-  key: string;
-  label: string;
-  color: string;
-  total: number;
-  share: number;
-}
-
-interface FocusTopStudent {
-  id: string;
-  name: string;
-  attendanceCount: number;
-}
-
-interface FocusStatistics {
-  finishedClassCount: number;
-  totalAttendances: number;
-  avgPerClass: number;
-  occupancyRate: number;
-  cancellationRate: number;
-  byWeekday: FocusBar[];
-  peakWeekday: FocusBar | null;
-  byHour: FocusBar[];
-  peakHour: FocusBar | null;
-  monthlyTrend: Array<{ key: string; label: string; attendances: number }>;
-  professors: FocusProfessor[];
-  topProfessor: FocusProfessor | null;
-  classStatusCounts: { scheduled: number; active: number; finished: number; cancelled: number };
-  topTatame: { name: string; classCount: number } | null;
-  belts: FocusBeltSlice[];
-  beltRingGradient: string;
-  activeStudents: number;
-  invitedStudents: number;
-  suspendedStudents: number;
-  newStudents: number;
-  atRiskStudents: number;
-  topStudents: FocusTopStudent[];
-  periodLabel: string;
-  // true quando nao ha documentos de presenca carregados no periodo e os numeros
-  // vieram do contador desnormalizado da aula (currentAttendanceCount).
-  usesClassCounterFallback: boolean;
-  // Diagnostico do estado vazio: quantas aulas a unidade tem no total (sem filtro de
-  // periodo) e quantas entraram no periodo escolhido.
-  loadedClassCount: number;
-  // Preenchido quando `academy.timezone` nao e um fuso IANA valido.
-  timeZoneWarning: string | null;
-  // Presencas que os proprios perfis dos alunos declaram — independe da consulta de
-  // presencas, entao serve para distinguir "sem check-in" de "nao carregou".
-  profileAttendanceTotal: number;
-}
-
-// Lista de barras horizontais reaproveitada por desktop e mobile.
-const FocusBarList: React.FC<{
-  items: Array<{ key: string; label: string; value: number; caption?: string }>;
-  emptyLabel: string;
-}> = ({ items, emptyLabel }) => {
-  if (items.length === 0) {
-    return <div className="app-empty">{emptyLabel}</div>;
-  }
-
-  const max = items.reduce((largest, item) => Math.max(largest, item.value), 0);
-
-  return (
-    <div className="superadmin-bar-list">
-      {items.map((item) => (
-        <div key={item.key} className="superadmin-bar-item">
-          <div className="superadmin-bar-item__header">
-            <span>{item.label}</span>
-            <strong>{formatNumber(item.value)}</strong>
-          </div>
-          <div className="superadmin-bar superadmin-bar--thin">
-            <span style={{ width: `${max > 0 ? Math.max(6, Math.round((item.value / max) * 100)) : 0}%` }} />
-          </div>
-          {item.caption ? <p className="superadmin-bar-item__footer">{item.caption}</p> : null}
-        </div>
-      ))}
-    </div>
-  );
-};
-
 const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
-  scope = 'network',
   academies,
   allUsers,
   academy,
@@ -460,7 +209,6 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
   const [participationRecords, setParticipationRecords] = useState<Array<FirestoreEntity<AttendanceRecord>> | null>(null);
   const [participationError, setParticipationError] = useState(false);
   const participationHour = Math.floor(participationNow / 3_600_000);
-  const isUnitScope = scope === 'unit';
   useEffect(() => {
     const timer = window.setInterval(() => setParticipationNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
@@ -468,18 +216,12 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
   useEffect(() => {
     setParticipationRecords(null);
     setParticipationError(false);
-    // A participacao da rede e uma consulta global de presencas (so o superadmin le). Na
-    // Central da unidade ela nao aparece (so alimenta o resumo e a comparacao de academias).
-    if (isUnitScope) {
-      setParticipationRecords([]);
-      return undefined;
-    }
     return subscribeToRecentParticipation(
       new Date(participationHour * 3_600_000 - PARTICIPATION_WINDOW_MS),
       setParticipationRecords,
       () => setParticipationError(true),
     );
-  }, [isUnitScope, participationHour]);
+  }, [participationHour]);
   const participationByAcademy = useMemo(() => new Map(academies.map((entry) => [
     entry.id,
     calculateRecentParticipation(entry.id, allUsers, participationRecords ?? [], participationNow),
@@ -685,308 +427,22 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
   const focusOpenCompetitions = competitions.filter((item) => item.status === 'published').length;
   const focusFinishedCompetitions = competitions.filter((item) => item.status === 'finished').length;
 
-  const focusPeriodRange = useMemo(() => resolveFocusPeriod(focusPeriod), [focusPeriod]);
-
-  // Estatísticas detalhadas da unidade em foco — calculadas no cliente a partir das
-  // presenças reais (coleção `attendances`) da janela em foco, com as aulas entrando
-  // como fonte de horário/professor/tatame.
-  const focusStatistics = useMemo<FocusStatistics | null>(() => {
-    if (!selectedAcademyId) {
-      return null;
-    }
-
-    const zone = resolveTimeZone(academy?.timezone);
-    const nowMillis = Date.now();
-    const classById = new Map(classes.map((item) => [item.id, item]));
-
-    // Data de referência da presença: o horário da aula (melhor para "horários de pico");
-    // quando a aula não está carregada, o próprio check-in.
-    const periodAttendances = attendances
-      .filter((entry) => entry.academyId === selectedAcademyId && entry.countsAsAttendance !== false)
-      .map((entry) => {
-        const lesson = classById.get(entry.classId);
-        const referenceDate = safeToDate(lesson?.scheduledStart)
-          ?? safeToDate(entry.checkedInAt)
-          ?? safeToDate(entry.createdAt)
-          ?? null;
-        return { entry, referenceDate };
+  // Estatísticas da unidade em foco: a mesma conta da aba Academia do Head Coach
+  // (unitStatistics.ts), a partir das presenças reais da janela escolhida.
+  const focusStatistics = useMemo<UnitStatistics | null>(() => (
+    selectedAcademyId
+      ? computeUnitStatistics({
+        academyId: selectedAcademyId,
+        timeZone: academy?.timezone,
+        attendances,
+        classes,
+        users: academyUsers,
+        period: focusPeriod,
       })
-      .filter((item): item is { entry: FirestoreEntity<AttendanceRecord>; referenceDate: Date } => {
-        if (!item.referenceDate) {
-          return false;
-        }
-        const millis = item.referenceDate.getTime();
-        return millis >= focusPeriodRange.startMillis && millis <= focusPeriodRange.endMillis;
-      });
-
-    const attendanceCountByClassId = new Map<string, number>();
-    periodAttendances.forEach(({ entry }) => {
-      attendanceCountByClassId.set(entry.classId, (attendanceCountByClassId.get(entry.classId) ?? 0) + 1);
-    });
-
-    // Uma aula entra nas estatísticas quando foi de fato REALIZADA dentro do período:
-    // finalizada, em andamento, com check-ins, ou simplesmente porque o horário dela já
-    // passou — muitos professores nunca clicam em "Finalizar", e antes essas unidades
-    // viam dias, horários e tendência zerados.
-    const heldClasses = classes.filter((item) => {
-      if (item.status === 'cancelled') {
-        return false;
-      }
-
-      const start = safeToDate(item.scheduledStart);
-      const startMillis = start ? start.getTime() : null;
-
-      if (startMillis === null) {
-        return (attendanceCountByClassId.get(item.id) ?? 0) > 0;
-      }
-
-      if (startMillis < focusPeriodRange.startMillis || startMillis > focusPeriodRange.endMillis) {
-        return false;
-      }
-
-      return item.status === 'finished'
-        || item.status === 'active'
-        || (attendanceCountByClassId.get(item.id) ?? 0) > 0
-        || (item.currentAttendanceCount ?? 0) > 0
-        || startMillis < nowMillis;
-    });
-
-    // Sem nenhum documento de presença no período (ainda carregando, ou base antiga sem
-    // check-in registrado) caímos no contador desnormalizado da aula para não regredir.
-    const usesClassCounterFallback = periodAttendances.length === 0;
-    const attendancesForClass = (item: FirestoreEntity<ClassRecord>) => (
-      usesClassCounterFallback
-        ? (item.currentAttendanceCount ?? 0)
-        : (attendanceCountByClassId.get(item.id) ?? 0)
-    );
-
-    const weekdayBuckets = MONTH_WEEK_HEADER.map((label) => ({ label: t(label), attendances: 0, classCount: 0 }));
-    const hourBuckets = new Map<number, { attendances: number; classCount: number }>();
-    const monthBuckets = new Map<string, { label: string; attendances: number }>();
-    const professorBuckets = new Map<string, FocusProfessor>();
-    const tatameBuckets = new Map<string, number>();
-
-    heldClasses.forEach((item) => {
-      const start = safeToDate(item.scheduledStart);
-
-      if (start) {
-        const zoned = getZonedParts(start, zone.formatter);
-        if (zoned) {
-          const fallbackAttendances = usesClassCounterFallback ? (item.currentAttendanceCount ?? 0) : 0;
-
-          weekdayBuckets[zoned.weekdayIndex].classCount += 1;
-          weekdayBuckets[zoned.weekdayIndex].attendances += fallbackAttendances;
-
-          const hourBucket = hourBuckets.get(zoned.hour) ?? { attendances: 0, classCount: 0 };
-          hourBucket.classCount += 1;
-          hourBucket.attendances += fallbackAttendances;
-          hourBuckets.set(zoned.hour, hourBucket);
-
-          const monthBucket = monthBuckets.get(zoned.monthKey) ?? { label: zoned.monthLabel, attendances: 0 };
-          monthBucket.attendances += fallbackAttendances;
-          monthBuckets.set(zoned.monthKey, monthBucket);
-        }
-      }
-
-      const professorId = item.professorId || 'desconhecido';
-      const resolvedName = item.professorName
-        || academyUsers.find((user) => user.id === item.professorId)?.displayName
-        || t('Professor');
-      const professorBucket = professorBuckets.get(professorId)
-        ?? { id: professorId, name: resolvedName, classCount: 0, totalAttendances: 0, avgPerClass: 0 };
-      professorBucket.classCount += 1;
-      professorBucket.totalAttendances += attendancesForClass(item);
-      professorBuckets.set(professorId, professorBucket);
-
-      const tatame = (item.tatame || '').trim();
-      if (tatame) {
-        tatameBuckets.set(tatame, (tatameBuckets.get(tatame) ?? 0) + 1);
-      }
-    });
-
-    periodAttendances.forEach(({ referenceDate }) => {
-      const zoned = getZonedParts(referenceDate, zone.formatter);
-      if (!zoned) {
-        return;
-      }
-
-      weekdayBuckets[zoned.weekdayIndex].attendances += 1;
-
-      const hourBucket = hourBuckets.get(zoned.hour) ?? { attendances: 0, classCount: 0 };
-      hourBucket.attendances += 1;
-      hourBuckets.set(zoned.hour, hourBucket);
-
-      const monthBucket = monthBuckets.get(zoned.monthKey) ?? { label: zoned.monthLabel, attendances: 0 };
-      monthBucket.attendances += 1;
-      monthBuckets.set(zoned.monthKey, monthBucket);
-    });
-
-    const byWeekday: FocusBar[] = weekdayBuckets.map((bucket, index) => ({
-      key: String(index),
-      label: bucket.label,
-      attendances: bucket.attendances,
-      classCount: bucket.classCount,
-    }));
-    const peakWeekday = [...byWeekday]
-      .filter((bucket) => bucket.classCount > 0)
-      .sort((left, right) => right.attendances - left.attendances)[0] ?? null;
-
-    const byHour: FocusBar[] = [...hourBuckets.entries()]
-      .sort((left, right) => right[1].attendances - left[1].attendances)
-      .map(([hour, value]) => ({
-        key: String(hour),
-        label: `${String(hour).padStart(2, '0')}h`,
-        attendances: value.attendances,
-        classCount: value.classCount,
-      }));
-    const peakHour = byHour[0] ?? null;
-
-    const monthlyTrend = [...monthBuckets.entries()]
-      .sort((left, right) => left[0].localeCompare(right[0]))
-      .slice(-12)
-      .map(([key, value]) => ({ key, label: value.label, attendances: value.attendances }));
-
-    const professors = [...professorBuckets.values()]
-      .map((professor) => ({
-        ...professor,
-        avgPerClass: professor.classCount > 0 ? Math.round(professor.totalAttendances / professor.classCount) : 0,
-      }))
-      .sort((left, right) => right.classCount - left.classCount || right.totalAttendances - left.totalAttendances);
-
-    const classStatusCounts = {
-      scheduled: classes.filter((item) => item.status === 'scheduled').length,
-      active: classes.filter((item) => item.status === 'active').length,
-      finished: classes.filter((item) => item.status === 'finished').length,
-      cancelled: classes.filter((item) => item.status === 'cancelled').length,
-    };
-    const cancellationDenominator = classStatusCounts.finished + classStatusCounts.cancelled;
-    const cancellationRate = cancellationDenominator > 0
-      ? Math.round((classStatusCounts.cancelled / cancellationDenominator) * 100)
-      : 0;
-
-    const occupancyClasses = heldClasses.filter((item) => (item.capacity ?? 0) > 0);
-    const occupancyRate = occupancyClasses.length > 0
-      ? Math.round(
-        (occupancyClasses.reduce(
-          (sum, item) => sum + Math.min(1, attendancesForClass(item) / (item.capacity || 1)),
-          0,
-        ) / occupancyClasses.length) * 100,
-      )
-      : 0;
-
-    const totalAttendances = usesClassCounterFallback
-      ? heldClasses.reduce((sum, item) => sum + (item.currentAttendanceCount ?? 0), 0)
-      : periodAttendances.length;
-    const avgPerClass = heldClasses.length > 0
-      ? Math.round(totalAttendances / heldClasses.length)
-      : 0;
-
-    const topTatameEntry = [...tatameBuckets.entries()].sort((left, right) => right[1] - left[1])[0];
-    const topTatame = topTatameEntry ? { name: topTatameEntry[0], classCount: topTatameEntry[1] } : null;
-
-    const students = academyUsers.filter((user) => user.role === 'student');
-    const activeStudentsList = students.filter((user) => user.status === 'active');
-
-    let beltCursor = 0;
-    const belts: FocusBeltSlice[] = beltBreakdownConfig.map((belt) => {
-      const total = activeStudentsList.filter((user) => normalizeBelt(user.belt) === belt.key).length;
-      return {
-        key: belt.key,
-        label: t(belt.label),
-        color: belt.color,
-        total,
-        share: percentOf(total, activeStudentsList.length),
-      };
-    });
-    const beltSegments = belts
-      .filter((belt) => belt.total > 0)
-      .map((belt) => {
-        const segmentStart = beltCursor * 3.6;
-        beltCursor += belt.share;
-        return `${belt.color} ${segmentStart}deg ${beltCursor * 3.6}deg`;
-      });
-    const beltRingGradient = beltSegments.length > 0
-      ? `conic-gradient(${beltSegments.join(', ')}, rgba(127, 127, 147, 0.16) ${beltCursor * 3.6}deg 360deg)`
-      : 'conic-gradient(rgba(127, 127, 147, 0.16) 0deg 360deg)';
-
-    const newStudents = students.filter((user) => {
-      const daysSince = getDaysSince(safeToDate(user.createdAt) ?? null);
-      return daysSince !== null && daysSince <= 30;
-    }).length;
-    const atRiskStudents = activeStudentsList.filter((user) => {
-      const daysSince = getDaysSince(safeToDate(user.lastAttendanceAt) ?? null);
-      return daysSince === null || daysSince > 21;
-    }).length;
-    // "Tudo" mantém o total oficial do aluno (inclui bônus manual). Nos demais períodos
-    // o ranking vem das presenças da janela escolhida.
-    const userById = new Map(academyUsers.map((user) => [user.id, user]));
-    const attendanceCountByUserId = new Map<string, number>();
-    periodAttendances.forEach(({ entry }) => {
-      attendanceCountByUserId.set(entry.userId, (attendanceCountByUserId.get(entry.userId) ?? 0) + 1);
-    });
-
-    const topStudents: FocusTopStudent[] = focusPeriod === 'total' || usesClassCounterFallback
-      ? [...activeStudentsList]
-        .sort((left, right) => (right.attendanceCount ?? 0) - (left.attendanceCount ?? 0))
-        .slice(0, 5)
-        .map((user) => ({ id: user.id, name: user.displayName, attendanceCount: user.attendanceCount ?? 0 }))
-      : [...attendanceCountByUserId.entries()]
-        .filter(([userId]) => (userById.get(userId)?.role ?? 'student') === 'student')
-        .sort((left, right) => right[1] - left[1])
-        .slice(0, 5)
-        .map(([userId, attendanceCount]) => ({
-          id: userId,
-          name: userById.get(userId)?.displayName ?? t('Aluno'),
-          attendanceCount,
-        }));
-
-    return {
-      finishedClassCount: heldClasses.length,
-      totalAttendances,
-      avgPerClass,
-      occupancyRate,
-      cancellationRate,
-      byWeekday,
-      peakWeekday,
-      byHour,
-      peakHour,
-      monthlyTrend,
-      professors,
-      topProfessor: professors[0] ?? null,
-      classStatusCounts,
-      topTatame,
-      belts,
-      beltRingGradient,
-      activeStudents: activeStudentsList.length,
-      invitedStudents: students.filter((user) => user.status === 'invited').length,
-      suspendedStudents: students.filter((user) => user.status === 'suspended').length,
-      newStudents,
-      atRiskStudents,
-      topStudents,
-      periodLabel: focusPeriodRange.label,
-      usesClassCounterFallback,
-      loadedClassCount: classes.length,
-      timeZoneWarning: zone.isValid
-        ? null
-        : t('Fuso horário "{requested}" não é reconhecido — usando {zone}. Corrija em Gestão › Academia.', { requested: zone.requested, zone: zone.timeZone }),
-      profileAttendanceTotal: activeStudentsList.reduce((sum, user) => sum + (user.attendanceCount ?? 0), 0),
-    } satisfies FocusStatistics;
-  }, [attendances, classes, academyUsers, academy?.timezone, focusPeriod, focusPeriodRange, selectedAcademyId]);
-  // Explica POR QUE um card está vazio: sem aula cadastrada, sem aula no período escolhido,
-  // ou aulas realizadas sem nenhuma presença lançada. Reaproveitado no desktop e no mobile.
-  const focusEmptyLabel = !focusStatistics
-    ? t('Sem dados.')
-    : focusStatistics.loadedClassCount === 0
-      ? t('Nenhuma aula cadastrada nesta unidade.')
-      : focusStatistics.finishedClassCount === 0
-        ? t('Nenhuma aula realizada em "{period}". A unidade tem {count} aulas no histórico — experimente um período maior.', { period: focusStatistics.periodLabel, count: formatNumber(focusStatistics.loadedClassCount) })
-        : attendancesError
-          ? t('Não foi possível carregar as presenças: {error}', { error: attendancesError })
-          : focusStatistics.profileAttendanceTotal > 0
-            // Os perfis somam presenças mas a consulta não trouxe nenhuma: o problema está no
-            // acesso aos documentos (índice/regra/janela), não na ausência de check-in.
-            ? t('{classes} aulas no período. Os alunos somam {total} presenças no perfil, mas nenhuma foi carregada — verifique os índices do Firestore.', { classes: formatNumber(focusStatistics.finishedClassCount), total: formatNumber(focusStatistics.profileAttendanceTotal) })
-            : t('{classes} aulas realizadas no período, nenhum check-in registrado.', { classes: formatNumber(focusStatistics.finishedClassCount) });
+      : null
+  ), [attendances, classes, academyUsers, academy?.timezone, focusPeriod, selectedAcademyId]);
+  // Explica POR QUE um card está vazio. Reaproveitado no desktop e no mobile.
+  const focusEmptyLabel = describeUnitStatisticsEmpty(focusStatistics, attendancesError);
   const focusHasNoAttendances = !!focusStatistics && focusStatistics.totalAttendances === 0;
 
   // Mesmo seletor renderizado no painel desktop e no bloco mobile.
@@ -1149,39 +605,6 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
       icon: TrendingUp,
     },
   ];
-
-  // Central da unidade: KPIs da propria unidade no lugar dos numeros da rede.
-  const unitKpis = [
-    {
-      key: 'alunos',
-      label: t('Alunos ativos'),
-      value: formatNumber(globalStudents),
-      note: t('{count} usuários', { count: formatNumber(globalUsers) }),
-      icon: Users,
-    },
-    {
-      key: 'liderancas',
-      label: t('Lideranças'),
-      value: formatNumber(globalLeaders),
-      note: t('{count} master black', { count: formatNumber(globalMasterBlack) }),
-      icon: ShieldCheck,
-    },
-    {
-      key: 'presenca',
-      label: t('Presença média'),
-      value: formatNumber(averageAttendance),
-      note: t('Média dos alunos ativos da unidade'),
-      icon: TrendingUp,
-    },
-    {
-      key: 'aulas',
-      label: t('Aulas ao vivo'),
-      value: formatNumber(focusActiveClasses),
-      note: t('{count} aulas agendadas', { count: formatNumber(focusScheduledClasses) }),
-      icon: CalendarDays,
-    },
-  ];
-  const kpiCards = isUnitScope ? unitKpis : desktopKpis;
 
   const outOfFlowAcademies = inactiveAcademies + suspendedAcademies;
   const healthLegend = [
@@ -1428,18 +851,16 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
 
         {/* Header */}
         <div className="sa-mob-header">
-          <div className="sa-mob-header__avatar">{isUnitScope ? 'HC' : 'SA'}</div>
+          <div className="sa-mob-header__avatar">SA</div>
           <div className="sa-mob-header__copy">
-            <p className="sa-mob-header__eyebrow">{isUnitScope ? t('Head Coach') : t('Superadmin')}</p>
+            <p className="sa-mob-header__eyebrow">{t('Superadmin')}</p>
             <h1 className="sa-mob-header__title">
               {focusAcademyRow ? focusAcademyRow.name : t('Rede inteira')}
             </h1>
           </div>
           <div className="sa-mob-status-pill">
             <span className="sa-mob-status-pill__dot" />
-            {isUnitScope
-              ? t('Central da sua unidade')
-              : t('Leitura consolidada · {count} academias', { count: formatNumber(totalAcademies) })}
+            {t('Leitura consolidada · {count} academias', { count: formatNumber(totalAcademies) })}
           </div>
         </div>
 
@@ -1574,124 +995,116 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
           </>
         ) : null}
 
-        {!isUnitScope ? (
-          <>
-          {/* KPI 2×2 */}
-          <div className="sa-mob-kpi-grid">
-            <div className="sa-mob-kpi-tile">
-              <p className="sa-mob-kpi-tile__label">{t('Academias')}</p>
-              <p className="sa-mob-kpi-tile__value">{formatNumber(totalAcademies)}</p>
-              <p className="sa-mob-kpi-tile__sublabel">{t('{count} ativas', { count: formatNumber(activeAcademies) })}</p>
-            </div>
-            <div className={`sa-mob-kpi-tile ${academiesInAttention > 0 ? 'sa-mob-kpi-tile--danger' : ''}`}>
-              <p className="sa-mob-kpi-tile__label">{t('Em atenção')}</p>
-              <p className="sa-mob-kpi-tile__value">{formatNumber(academiesInAttention)}</p>
-              <p className="sa-mob-kpi-tile__sublabel">{t('academias')}</p>
-            </div>
-            <div className="sa-mob-kpi-tile">
-              <p className="sa-mob-kpi-tile__label">{t('Alunos ativos')}</p>
-              <p className="sa-mob-kpi-tile__value">{formatNumber(globalStudents)}</p>
-              <p className="sa-mob-kpi-tile__sublabel">{t('{count} usuários', { count: formatNumber(globalUsers) })}</p>
-            </div>
-            <div className="sa-mob-kpi-tile">
-              <p className="sa-mob-kpi-tile__label">{t('Lideranças')}</p>
-              <p className="sa-mob-kpi-tile__value">{formatNumber(globalLeaders)}</p>
-              <p className="sa-mob-kpi-tile__sublabel">{t('{count} master black', { count: formatNumber(globalMasterBlack) })}</p>
-            </div>
+        {/* KPI 2×2 */}
+        <div className="sa-mob-kpi-grid">
+          <div className="sa-mob-kpi-tile">
+            <p className="sa-mob-kpi-tile__label">{t('Academias')}</p>
+            <p className="sa-mob-kpi-tile__value">{formatNumber(totalAcademies)}</p>
+            <p className="sa-mob-kpi-tile__sublabel">{t('{count} ativas', { count: formatNumber(activeAcademies) })}</p>
           </div>
-
-          {/* Hero dark — cobertura da rede */}
-          <div className="sa-mob-health-card">
-            <div className="sa-mob-health-card__left">
-              <p className="sa-mob-health-card__percent">{activeShare}%</p>
-              <p className="sa-mob-health-card__label">{t('Cobertura ativa')}</p>
-              <p className="sa-mob-health-card__sub">
-                {t('{active} de {total} academias', { active: formatNumber(activeAcademies), total: formatNumber(totalAcademies) })}
-              </p>
-            </div>
-            <div className="sa-mob-health-card__ring">
-              <svg viewBox="0 0 80 80" aria-hidden="true" className="sa-mob-ring-svg">
-                <circle cx="40" cy="40" r="32" className="sa-mob-ring-track" />
-                <circle
-                  cx="40" cy="40" r="32"
-                  className="sa-mob-ring-progress"
-                  style={{ strokeDashoffset: 201 - (activeShare / 100) * 201 }}
-                />
-              </svg>
-            </div>
+          <div className={`sa-mob-kpi-tile ${academiesInAttention > 0 ? 'sa-mob-kpi-tile--danger' : ''}`}>
+            <p className="sa-mob-kpi-tile__label">{t('Em atenção')}</p>
+            <p className="sa-mob-kpi-tile__value">{formatNumber(academiesInAttention)}</p>
+            <p className="sa-mob-kpi-tile__sublabel">{t('academias')}</p>
           </div>
+          <div className="sa-mob-kpi-tile">
+            <p className="sa-mob-kpi-tile__label">{t('Alunos ativos')}</p>
+            <p className="sa-mob-kpi-tile__value">{formatNumber(globalStudents)}</p>
+            <p className="sa-mob-kpi-tile__sublabel">{t('{count} usuários', { count: formatNumber(globalUsers) })}</p>
+          </div>
+          <div className="sa-mob-kpi-tile">
+            <p className="sa-mob-kpi-tile__label">{t('Lideranças')}</p>
+            <p className="sa-mob-kpi-tile__value">{formatNumber(globalLeaders)}</p>
+            <p className="sa-mob-kpi-tile__sublabel">{t('{count} master black', { count: formatNumber(globalMasterBlack) })}</p>
+          </div>
+        </div>
 
-          {/* Radar de atenção — condicional */}
-          {attentionRows.length > 0 && (
-            <div className="sa-mob-section">
-              <p className="sa-mob-section__label">{t('Radar de atenção')}</p>
-              <div className="sa-mob-alert-list">
-                {attentionRows.map((academyRow) => (
-                  <div key={academyRow.id} className="sa-mob-alert-item">
-                    <div className="sa-mob-alert-item__body">
-                      <p className="sa-mob-alert-item__name">{academyRow.name}</p>
-                      <p className="sa-mob-alert-item__desc">
-                        {academyRow.attentionReasons[0]}
-                        {academyRow.attentionReasons.length > 1
-                          ? ` +${t('{count} sinal', { count: academyRow.attentionReasons.length - 1 })}`
-                          : ''}
-                      </p>
-                    </div>
-                    <span className="sa-mob-alert-badge">
-                      {formatNumber(academyRow.attentionReasons.length)}
-                    </span>
+        {/* Hero dark — cobertura da rede */}
+        <div className="sa-mob-health-card">
+          <div className="sa-mob-health-card__left">
+            <p className="sa-mob-health-card__percent">{activeShare}%</p>
+            <p className="sa-mob-health-card__label">{t('Cobertura ativa')}</p>
+            <p className="sa-mob-health-card__sub">
+              {t('{active} de {total} academias', { active: formatNumber(activeAcademies), total: formatNumber(totalAcademies) })}
+            </p>
+          </div>
+          <div className="sa-mob-health-card__ring">
+            <svg viewBox="0 0 80 80" aria-hidden="true" className="sa-mob-ring-svg">
+              <circle cx="40" cy="40" r="32" className="sa-mob-ring-track" />
+              <circle
+                cx="40" cy="40" r="32"
+                className="sa-mob-ring-progress"
+                style={{ strokeDashoffset: 201 - (activeShare / 100) * 201 }}
+              />
+            </svg>
+          </div>
+        </div>
+
+        {/* Radar de atenção — condicional */}
+        {attentionRows.length > 0 && (
+          <div className="sa-mob-section">
+            <p className="sa-mob-section__label">{t('Radar de atenção')}</p>
+            <div className="sa-mob-alert-list">
+              {attentionRows.map((academyRow) => (
+                <div key={academyRow.id} className="sa-mob-alert-item">
+                  <div className="sa-mob-alert-item__body">
+                    <p className="sa-mob-alert-item__name">{academyRow.name}</p>
+                    <p className="sa-mob-alert-item__desc">
+                      {academyRow.attentionReasons[0]}
+                      {academyRow.attentionReasons.length > 1
+                        ? ` +${t('{count} sinal', { count: academyRow.attentionReasons.length - 1 })}`
+                        : ''}
+                    </p>
                   </div>
-                ))}
-              </div>
+                  <span className="sa-mob-alert-badge">
+                    {formatNumber(academyRow.attentionReasons.length)}
+                  </span>
+                </div>
+              ))}
             </div>
-          )}
-          </>
-        ) : null}
+          </div>
+        )}
 
         <DailyTrainingChart data={dailyTraining} />
 
-        {!isUnitScope ? (
-          <>
-          {/* Lista de academias */}
-          <div className="sa-mob-section">
-            <p className="sa-mob-section__label">{t('Academias da rede')}</p>
-            <div className="sa-mob-academy-list">
-              {filteredRows.map((academyRow) => (
-                <div
-                  key={academyRow.id}
-                  className="sa-mob-academy-row"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onEnterAcademy(academyRow.id)}
-                >
-                  <span className={`sa-mob-dot ${academyRow.status === 'active' ? 'sa-mob-dot--active' : 'sa-mob-dot--risk'}`} />
-                  <div className="sa-mob-academy-row__body">
-                    <p className="sa-mob-academy-row__name">{academyRow.name}</p>
-                  </div>
-                  <span className="sa-mob-academy-row__meta">
-                    {t('{count} alunos', { count: formatNumber(academyRow.activeStudents) })}
-                  </span>
-                  <span className="sa-mob-academy-row__chevron" aria-hidden="true">›</span>
+        {/* Lista de academias */}
+        <div className="sa-mob-section">
+          <p className="sa-mob-section__label">{t('Academias da rede')}</p>
+          <div className="sa-mob-academy-list">
+            {filteredRows.map((academyRow) => (
+              <div
+                key={academyRow.id}
+                className="sa-mob-academy-row"
+                role="button"
+                tabIndex={0}
+                onClick={() => onEnterAcademy(academyRow.id)}
+              >
+                <span className={`sa-mob-dot ${academyRow.status === 'active' ? 'sa-mob-dot--active' : 'sa-mob-dot--risk'}`} />
+                <div className="sa-mob-academy-row__body">
+                  <p className="sa-mob-academy-row__name">{academyRow.name}</p>
                 </div>
-              ))}
-            </div>
+                <span className="sa-mob-academy-row__meta">
+                  {t('{count} alunos', { count: formatNumber(academyRow.activeStudents) })}
+                </span>
+                <span className="sa-mob-academy-row__chevron" aria-hidden="true">›</span>
+              </div>
+            ))}
           </div>
+        </div>
 
-          {/* Faixas da base ativa */}
-          <div className="sa-mob-section">
-            <p className="sa-mob-section__label">{t('Faixas da base ativa')}</p>
-            <div className="sa-mob-belt-grid">
-              {beltBreakdown.map((entry) => (
-                <div key={entry.key} className="sa-mob-belt-item">
-                  <span className="sa-mob-belt-dot" style={{ backgroundColor: entry.color }} />
-                  <strong className="sa-mob-belt-count">{formatNumber(entry.total)}</strong>
-                  <p className="sa-mob-belt-name">{entry.label}</p>
-                </div>
-              ))}
-            </div>
+        {/* Faixas da base ativa */}
+        <div className="sa-mob-section">
+          <p className="sa-mob-section__label">{t('Faixas da base ativa')}</p>
+          <div className="sa-mob-belt-grid">
+            {beltBreakdown.map((entry) => (
+              <div key={entry.key} className="sa-mob-belt-item">
+                <span className="sa-mob-belt-dot" style={{ backgroundColor: entry.color }} />
+                <strong className="sa-mob-belt-count">{formatNumber(entry.total)}</strong>
+                <p className="sa-mob-belt-name">{entry.label}</p>
+              </div>
+            ))}
           </div>
-          </>
-        ) : null}
+        </div>
 
       </div>
 
@@ -1699,24 +1112,20 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
       <div className="superadmin-desktop sa-x">
         <header className="sa-desk-header sa-x-toolbar">
           <p className="sa-x-toolbar__lead">
-            <strong>{t('Visão geral')}</strong> · {isUnitScope
-              ? t('Acompanhe o desempenho da sua unidade em tempo real.')
-              : t('Acompanhe o desempenho da sua rede em tempo real.')}
+            <strong>{t('Visão geral')}</strong> · {t('Acompanhe o desempenho da sua rede em tempo real.')}
           </p>
           <div className="sa-desk-header__actions">
             <div className="sa-date-pill">
               <CalendarDays size={16} />
               <span>{monthRangeLabel}</span>
             </div>
-            {!isUnitScope ? (
-              <button type="button" className="sa-x-iconbtn" onClick={() => setCustomizeOpen(true)} aria-label={t('Personalizar painel')} title={t('Personalizar painel')}>
-                <SlidersHorizontal size={18} aria-hidden="true" />
-              </button>
-            ) : null}
+            <button type="button" className="sa-x-iconbtn" onClick={() => setCustomizeOpen(true)} aria-label={t('Personalizar painel')} title={t('Personalizar painel')}>
+              <SlidersHorizontal size={18} aria-hidden="true" />
+            </button>
             <button type="button" className="sa-x-iconbtn" onClick={toggleTv} aria-label={tvMode ? t('Sair do modo TV') : t('Modo TV')} title={tvMode ? t('Sair do modo TV') : t('Modo TV')}>
               {tvMode ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
             </button>
-            {focusAcademyRow && !isUnitScope ? (
+            {focusAcademyRow ? (
               <button type="button" onClick={onClearFocus} className="sa-clear-focus">
                 {t('Ver rede inteira')}
               </button>
@@ -1724,9 +1133,9 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
           </div>
         </header>
 
-        <div className={`sa-x-page${isUnitScope ? ' sa-x-page--solo' : ''}`}>
+        <div className="sa-x-page">
           <div className="sa-x-main">
-            {!isUnitScope && isBlockOn('insight') ? (
+            {isBlockOn('insight') ? (
               <div className="sa-x-notv">
                 <SaInsight onRadar={radarRows.length ? () => document.getElementById('sa-radar')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) : undefined}>
                   {totalAcademies === 0
@@ -1754,8 +1163,8 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
               </div>
             ) : null}
 
-            <div className={`sa-kpi-row${isUnitScope ? ' sa-kpi-row--four' : ''}`}>
-              {kpiCards.map((kpi) => {
+            <div className="sa-kpi-row">
+              {desktopKpis.map((kpi) => {
                 const KpiIcon = kpi.icon;
                 return (
                   <article key={kpi.key} className="sa-kpi-card">
@@ -1770,23 +1179,20 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                   </article>
                 );
               })}
-              {!isUnitScope ? (
-                <article className={`sa-kpi-card sa-kpi-card--alert ${academiesInAttention > 0 ? 'is-active' : ''}`}>
-                  <span className="sa-kpi-card__icon">
-                    <AlertTriangle size={20} />
-                  </span>
-                  <div className="sa-kpi-card__body">
-                    <p className="sa-kpi-card__label">{t('Atenção')}</p>
-                    <p className="sa-kpi-card__value">{formatNumber(academiesInAttention)}</p>
-                    <p className="sa-kpi-card__note">{t('Requerem atenção')}</p>
-                  </div>
-                </article>
-              ) : null}
+              <article className={`sa-kpi-card sa-kpi-card--alert ${academiesInAttention > 0 ? 'is-active' : ''}`}>
+                <span className="sa-kpi-card__icon">
+                  <AlertTriangle size={20} />
+                </span>
+                <div className="sa-kpi-card__body">
+                  <p className="sa-kpi-card__label">{t('Atenção')}</p>
+                  <p className="sa-kpi-card__value">{formatNumber(academiesInAttention)}</p>
+                  <p className="sa-kpi-card__note">{t('Requerem atenção')}</p>
+                </div>
+              </article>
             </div>
 
-            <div className={`sa-x-row ${isUnitScope ? 'sa-x-row--solo' : 'sa-x-row--chart'}`}>
+            <div className="sa-x-row sa-x-row--chart">
               <DailyTrainingChart data={dailyTraining} />
-              {!isUnitScope ? (
               <div className="sa-x-notv">
                 <SaFocusSpotlight
                   focus={focusAcademyRow ? {
@@ -1806,16 +1212,14 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                   onClear={onClearFocus}
                 />
               </div>
-              ) : null}
             </div>
 
-            {!isUnitScope && isBlockOn('radar') ? (
+            {isBlockOn('radar') ? (
               <div className="sa-x-notv">
                 <SaRadar rows={radarRows} sectionId="sa-radar" onOpen={onEnterAcademy} />
               </div>
             ) : null}
 
-            {!isUnitScope ? (
             <div className="sa-x-row sa-x-row--even">
               {isBlockOn('activity') ? (
                 <article className="sa-card">
@@ -1871,10 +1275,9 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 </article>
               ) : null}
             </div>
-            ) : null}
 
-            <div className={`sa-x-row ${isUnitScope ? 'sa-x-row--solo' : 'sa-x-row--even'} sa-x-notv`}>
-              {!isUnitScope && isBlockOn('belts') ? (
+            <div className="sa-x-row sa-x-row--even sa-x-notv">
+              {isBlockOn('belts') ? (
                 <article className="sa-card">
                   <div className="sa-card__head">
                     <h3 className="sa-card__title">{t('Distribuição por faixa')}</h3>
@@ -1901,12 +1304,11 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 </article>
               ) : null}
 
-              {isUnitScope || isBlockOn('students') ? (
+              {isBlockOn('students') ? (
                 <SaStudentHealth active={studentHealth.active} risk={studentHealth.risk} inactive={studentHealth.inactive} people={studentHealth.people} />
               ) : null}
             </div>
 
-            {!isUnitScope ? (
             <div className="sa-x-row sa-x-row--even">
               {isBlockOn('ranking') ? (
                 <article className="sa-card">
@@ -1943,9 +1345,8 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
                 <div className="sa-x-notv"><SaAchievements items={achievements} /></div>
               ) : null}
             </div>
-            ) : null}
 
-            {!isUnitScope && isBlockOn('compare') ? (
+            {isBlockOn('compare') ? (
               <article className="sa-card sa-x-notv">
                 <div className="sa-card__head">
                   <h3 className="sa-card__title">{t('Comparar academias')}</h3>
@@ -2342,7 +1743,7 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
         ) : null}
           </div>
 
-          {!isUnitScope && isBlockOn('side') ? (
+          {isBlockOn('side') ? (
             <div className="sa-x-sidewrap sa-x-notv">
               <SaSidePanel
                 userName={shell.firstName}

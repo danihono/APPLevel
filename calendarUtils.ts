@@ -51,7 +51,7 @@ export function resolveFocusPeriod(preset: FocusPeriodPreset): FocusPeriod {
       startDate: FOCUS_PERIOD_EPOCH,
       startMillis: FOCUS_PERIOD_EPOCH.getTime(),
       endMillis,
-      label: t('Todo o historico'),
+      label: t('Todo o histórico'),
     };
   }
 
@@ -69,7 +69,7 @@ export function resolveFocusPeriod(preset: FocusPeriodPreset): FocusPeriod {
     startDate: start,
     startMillis: start.getTime(),
     endMillis,
-    label: t('Ultimos {period}', { period: option ? t(option.label) : preset }),
+    label: t('Últimos {period}', { period: option ? t(option.label) : preset }),
   };
 }
 

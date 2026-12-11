@@ -11,7 +11,6 @@ import {
   DollarSign,
   FileDown,
   Home,
-  LayoutDashboard,
   Moon,
   Plus,
   Repeat,
@@ -52,7 +51,7 @@ interface LayoutProps {
   /** Pessoas da rede para a busca (Ctrl K) do superadmin. */
   paletteUsers?: Array<{ id: string; name: string; role: string; academyId: string; academyName: string }>;
   onOpenPerson?: (person: { id: string; academyId: string }) => void;
-  /** Head Coach da unidade: ganha a aba "Central" (painel da unidade) e o rotulo proprio. */
+  /** Head Coach da unidade: ganha o rotulo proprio ("Head Coach") no menu. */
   isHeadCoach?: boolean;
 }
 
@@ -115,11 +114,6 @@ const pageMeta: Record<string, { kicker: string; title: string; description: str
     kicker: 'Roster',
     title: 'Alunos',
     description: 'Busca, filtros e perfis seguem a mesma estética glass com acentos metálicos.',
-  },
-  'unit-central': {
-    kicker: 'Head Coach',
-    title: 'Central da unidade',
-    description: 'Visão geral da sua unidade: frequência, aulas, professores e alunos.',
   },
   management: {
     kicker: 'Minha academia',
@@ -264,7 +258,6 @@ const Layout: React.FC<LayoutProps> = ({
       : navigationRole === UserRole.PROFESSOR
         ? [
           { id: 'home', icon: Home, label: t('Início') },
-          ...(isHeadCoach ? [{ id: 'unit-central', icon: LayoutDashboard, label: t('Central') }] : []),
           { id: 'calendar', icon: Calendar, label: t('Calendário') },
           { id: 'management', icon: Building2, label: t('Academia') },
           { id: 'notifications', icon: Bell, label: t('Avisos') },
@@ -289,7 +282,7 @@ const Layout: React.FC<LayoutProps> = ({
         { id: 'learning', icon: BookOpen, label: t('Learning') },
         { id: 'profile', icon: UserIcon, label: t('Perfil') },
         ]
-  ), [isHeadCoach, isStaff, navigationRole]);
+  ), [isStaff, navigationRole]);
 
   const isStudentNav = !isStaff;
   // 'graduation' e 'competition' continuam existindo como rotas (alias da Evolução).

@@ -88,8 +88,4 @@ export const rdSuperadminMessages: MessageCatalog = {
   "{count} unidades pedem atenção.": { en: "{count} units need attention.", es: "{count} unidades piden atención." },
   "Estável": { en: "Stable", es: "Estable" },
   "Visão do superadmin": { en: "Superadmin view", es: "Vista del superadmin" },
-  "Média dos alunos ativos da unidade": { en: "Average of the unit's active students", es: "Promedio de los alumnos activos de la unidad" },
-  "{count} aulas agendadas": { en: "{count} scheduled classes", es: "{count} clases programadas" },
-  "Central da sua unidade": { en: "Your unit's hub", es: "Central de tu unidad" },
-  "Acompanhe o desempenho da sua unidade em tempo real.": { en: "Follow your unit's performance in real time.", es: "Sigue el desempeño de tu unidad en tiempo real." },
 };

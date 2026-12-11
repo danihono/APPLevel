@@ -1148,15 +1148,8 @@ const App: React.FC = () => {
   }, [activeTab, profile, superadminViewMode]);
 
   // Head Coach: professor responsavel pela unidade (academies/{id}.headCoachUserId). Ganha a
-  // visao da unidade inteira e a aba Central da unidade. Vide headCoach.ts.
+  // visao da unidade inteira e os numeros da unidade na aba Academia. Vide headCoach.ts.
   const isHeadCoach = isHeadCoachOf(academy, profile);
-
-  useEffect(() => {
-    // A Central da unidade e exclusiva do Head Coach: se ele deixar de ser, volta para o Inicio.
-    if (activeTab === 'unit-central' && profile && academy && !isHeadCoach) {
-      setActiveTab('home');
-    }
-  }, [academy, activeTab, isHeadCoach, profile]);
 
   useEffect(() => {
     if (!profile || profile.role !== 'superadmin' || superadminDirectoryLoading || superadminViewMode !== 'professor') {
@@ -1528,9 +1521,10 @@ const App: React.FC = () => {
   useEffect(() => {
     // A Central do superadmin (aba 'home') tambem consome as presencas reais da unidade
     // em foco para montar dias/horarios/tendencia e o top frequentadores por periodo.
-    // A Central da unidade do Head Coach usa o mesmo recorte, so que da propria unidade.
-    const isSuperadminCentral = (profile?.role === 'superadmin' && activeTab === 'home')
-      || activeTab === 'unit-central';
+    const isSuperadminCentral = profile?.role === 'superadmin' && activeTab === 'home';
+    // Os numeros da unidade na Academia do Head Coach usam o mesmo periodo escolhido.
+    const isHeadCoachAcademy = isHeadCoach && activeTab === 'management';
+    const followsFocusPeriod = isSuperadminCentral || isHeadCoachAcademy;
     // A aba Academia usa as mesmas presencas para o ranking da unidade e para a relacao de
     // faltantes (dias sem treinar) que o professor liga para chamar de volta.
     const needsRankingAttendances = activeTab === 'students'
@@ -1559,7 +1553,7 @@ const App: React.FC = () => {
       {
         academyId: scopedAcademyId,
         startDate: getRankingSubscriptionStart(
-          isSuperadminCentral ? resolveFocusPeriod(focusPeriod).startDate : undefined,
+          followsFocusPeriod ? resolveFocusPeriod(focusPeriod).startDate : undefined,
         ),
       },
       (records) => {
@@ -1573,7 +1567,7 @@ const App: React.FC = () => {
         reportSessionError('data:subscribeToRankingAttendances', error);
       },
     );
-  }, [activeTab, focusPeriod, profile, selectedAcademyId, sessionValidated]);
+  }, [activeTab, focusPeriod, isHeadCoach, profile, selectedAcademyId, sessionValidated]);
 
   useEffect(() => {
     if (!profile || !sessionValidated || activeTab !== 'learning') {
@@ -3028,27 +3022,6 @@ const App: React.FC = () => {
           ) : (
             renderStudentHome()
           );
-      case 'unit-central':
-        // Central da unidade do Head Coach: o mesmo painel do superadmin, travado na unidade dele.
-        return isHeadCoach && academy ? (
-          <SuperadminDashboardView
-            scope="unit"
-            academies={[academy]}
-            allUsers={academyUsers}
-            academy={academy}
-            academyUsers={academyUsers}
-            classes={classes}
-            attendances={rankingAttendances}
-            attendancesError={rankingAttendancesError}
-            focusPeriod={focusPeriod}
-            onFocusPeriodChange={setFocusPeriod}
-            competitions={competitions}
-            selectedAcademyId={academy.id}
-            onEnterAcademy={() => undefined}
-            onClearFocus={() => undefined}
-            onUpdateInstructor={handleUpdateInstructor}
-          />
-        ) : null;
       case 'controle-total':
         return isSuperadminNetworkView ? (
           <ControleTotalView
@@ -3229,6 +3202,8 @@ const App: React.FC = () => {
             onUpdateInstructor={handleUpdateInstructor}
             isHeadCoach={isHeadCoach}
             onSetAcademyHeadCoach={isSuperAdmin ? handleSetAcademyHeadCoach : undefined}
+            focusPeriod={focusPeriod}
+            onFocusPeriodChange={setFocusPeriod}
           />
         );
       case 'notifications':

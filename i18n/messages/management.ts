@@ -93,7 +93,7 @@ export const managementMessages: MessageCatalog = {
   "Crie a primeira unidade antes de cadastrar acessos vinculados a unidades.": { en: "Create the first unit before registering unit-linked access.", es: "Crea la primera unidad antes de registrar accesos vinculados a unidades." },
   "Criar acesso": { en: "Create access", es: "Crear acceso" },
   "Professor cadastrado com sucesso.": { en: "Instructor registered successfully.", es: "Profesor registrado con éxito." },
-  "Você é o Head Coach desta unidade: ajuste a unidade e cuide da equipe de professores.": { en: "You are the Head Coach of this unit: adjust the unit and look after the instructor team.", es: "Eres el Head Coach de esta unidad: ajusta la unidad y cuida del equipo de profesores." },
+  "Você é o Head Coach desta unidade: acompanhe os números, ajuste a unidade e cuide da equipe de professores.": { en: "You are the Head Coach of this unit: follow the numbers, adjust the unit and look after the instructor team.", es: "Eres el Head Coach de esta unidad: sigue los números, ajusta la unidad y cuida del equipo de profesores." },
   "Ajustes da unidade": { en: "Unit settings", es: "Ajustes de la unidad" },
   "Head Coach da unidade": { en: "Unit Head Coach", es: "Head Coach de la unidad" },
   "Nenhum": { en: "None", es: "Ninguno" },
@@ -103,4 +103,10 @@ export const managementMessages: MessageCatalog = {
   "Cadastrar professor": { en: "Register instructor", es: "Registrar profesor" },
   "O novo professor fica vinculado à sua unidade.": { en: "The new instructor is linked to your unit.", es: "El nuevo profesor queda vinculado a tu unidad." },
   "Editar {name}": { en: "Edit {name}", es: "Editar {name}" },
+  // Numeros da unidade na aba Academia do Head Coach.
+  "Números da unidade": { en: "Unit numbers", es: "Números de la unidad" },
+  "Aulas e presenças de cada professor · {period}": { en: "Classes and attendance per instructor · {period}", es: "Clases y asistencias de cada profesor · {period}" },
+  "Nenhuma aula no período": { en: "No classes in this period", es: "Ninguna clase en el período" },
+  "Faixas dos alunos ativos": { en: "Active students' belts", es: "Fajas de los alumnos activos" },
+  "Nenhum aluno ativo nesta unidade.": { en: "No active students in this unit.", es: "Ningún alumno activo en esta unidad." },
 };

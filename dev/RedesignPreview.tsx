@@ -208,9 +208,8 @@ const SCREENS: ScreenDef[] = [
   { id: 'prof-learning', role: 'staff', tab: 'learning', label: 'Professor · Learning' },
   { id: 'prof-perfil', role: 'staff', tab: 'profile', label: 'Professor · Perfil' },
   { id: 'hc-inicio', role: 'staff', tab: 'home', label: 'Head Coach · Início', variant: 'head-coach' },
-  { id: 'hc-central', role: 'staff', tab: 'unit-central', label: 'Head Coach · Central da unidade', variant: 'head-coach' },
   { id: 'hc-calendario', role: 'staff', tab: 'calendar', label: 'Head Coach · Calendário (não finalizadas)', variant: 'head-coach' },
-  { id: 'hc-academia', role: 'staff', tab: 'management', label: 'Head Coach · Academia (ajustes e equipe)', variant: 'head-coach' },
+  { id: 'hc-academia', role: 'staff', tab: 'management', label: 'Head Coach · Academia (números, ajustes e equipe)', variant: 'head-coach' },
   { id: 'sa-central', role: 'superadmin', tab: 'home', label: 'Superadmin · Central' },
   { id: 'sa-controle', role: 'superadmin', tab: 'controle-total', label: 'Superadmin · Controle Total' },
   { id: 'sa-comunicacao', role: 'superadmin', tab: 'notifications', label: 'Superadmin · Comunicação' },
@@ -868,6 +867,8 @@ const RedesignPreview: React.FC = () => {
             onAdminUpdateStudentTimeline={saveDelay}
             onAdminUpdateStudentPhoto={saveDelay}
             onUpdateInstructor={saveDelay}
+            focusPeriod={saFocusPeriod}
+            onFocusPeriodChange={setSaFocusPeriod}
           />
         );
       case 'students':
@@ -899,25 +900,6 @@ const RedesignPreview: React.FC = () => {
             onDeactivateStudent={setDemoStudentStatus('suspended')}
             onActivateStudent={setDemoStudentStatus('active')}
             viewerRole="professor"
-          />
-        );
-      case 'unit-central':
-        return (
-          <SuperadminDashboardView
-            scope="unit"
-            academies={[headCoachAcademy]}
-            allUsers={previewUsers}
-            academy={headCoachAcademy}
-            academyUsers={previewUsers}
-            classes={rosterClasses}
-            attendances={previewAcademyAttendances}
-            focusPeriod={saFocusPeriod}
-            onFocusPeriodChange={setSaFocusPeriod}
-            competitions={[]}
-            selectedAcademyId={ACADEMY_ID}
-            onEnterAcademy={() => undefined}
-            onClearFocus={() => undefined}
-            onUpdateInstructor={saveDelay}
           />
         );
       default:
