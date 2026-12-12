@@ -366,10 +366,10 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     ].filter(Boolean).join(' · ')
     : '';
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
-  const [selectedClassRsvps, setSelectedClassRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
+  const [allSelectedClassRsvps, setAllSelectedClassRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
   const [selectedClassRsvpsLoading, setSelectedClassRsvpsLoading] = useState(false);
   const [selectedClassRsvpsError, setSelectedClassRsvpsError] = useState('');
-  const [featuredRsvps, setFeaturedRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
+  const [allFeaturedRsvps, setAllFeaturedRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
   const [featuredRsvpsLoading, setFeaturedRsvpsLoading] = useState(false);
   const [featuredRsvpsError, setFeaturedRsvpsError] = useState('');
   const [startingClass, setStartingClass] = useState(false);
@@ -410,6 +410,17 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const usersById = useMemo(
     () => new Map(academyUsers.map((entry) => [entry.id, entry])),
     [academyUsers],
+  );
+
+  // Aluno inativo (status 'suspended') nao aparece em "Quem confirmou", mesmo com confirmacao de
+  // ida de antes de ser desativado. O resto da tela le estas listas, nunca as brutas.
+  const selectedClassRsvps = useMemo(
+    () => allSelectedClassRsvps.filter((rsvp) => usersById.get(rsvp.userId)?.status !== 'suspended'),
+    [allSelectedClassRsvps, usersById],
+  );
+  const featuredRsvps = useMemo(
+    () => allFeaturedRsvps.filter((rsvp) => usersById.get(rsvp.userId)?.status !== 'suspended'),
+    [allFeaturedRsvps, usersById],
   );
 
   const instructors = useMemo(
@@ -683,13 +694,13 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
   useEffect(() => {
     if (!selectedClass) {
-      setSelectedClassRsvps([]);
+      setAllSelectedClassRsvps([]);
       setSelectedClassRsvpsLoading(false);
       setSelectedClassRsvpsError('');
       return undefined;
     }
 
-    setSelectedClassRsvps([]);
+    setAllSelectedClassRsvps([]);
     setSelectedClassRsvpsLoading(true);
     setSelectedClassRsvpsError('');
 
@@ -697,7 +708,7 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       selectedClass.id,
       selectedClass.academyId,
       (records) => {
-        setSelectedClassRsvps(records);
+        setAllSelectedClassRsvps(records);
         setSelectedClassRsvpsLoading(false);
       },
       () => {
@@ -712,13 +723,13 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const featuredAcademyId = featuredClass?.academyId ?? null;
   useEffect(() => {
     if (!featuredClassId || !featuredAcademyId) {
-      setFeaturedRsvps([]);
+      setAllFeaturedRsvps([]);
       setFeaturedRsvpsLoading(false);
       setFeaturedRsvpsError('');
       return undefined;
     }
 
-    setFeaturedRsvps([]);
+    setAllFeaturedRsvps([]);
     setFeaturedRsvpsLoading(true);
     setFeaturedRsvpsError('');
 
@@ -726,7 +737,7 @@ const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       featuredClassId,
       featuredAcademyId,
       (records) => {
-        setFeaturedRsvps(records);
+        setAllFeaturedRsvps(records);
         setFeaturedRsvpsLoading(false);
       },
       () => {

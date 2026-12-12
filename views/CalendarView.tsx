@@ -898,8 +898,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<FeedbackToast | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [classAttendances, setClassAttendances] = useState<Array<FirestoreEntity<AttendanceRecord>>>([]);
-  const [classRsvps, setClassRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
+  const [allClassAttendances, setAllClassAttendances] = useState<Array<FirestoreEntity<AttendanceRecord>>>([]);
+  const [allClassRsvps, setAllClassRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
   const [classRsvpsLoading, setClassRsvpsLoading] = useState(false);
   const [studentErrorById, setStudentErrorById] = useState<Record<string, string>>({});
   const [presencaSearch, setPresencaSearch] = useState('');
@@ -930,33 +930,33 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   useEffect(() => {
     const selectedClass = classes.find((c) => c.id === selectedClassId);
     if (!selectedClassId || !isStaff || !selectedClass) {
-      setClassAttendances([]);
+      setAllClassAttendances([]);
       return undefined;
     }
     return subscribeToClassAttendances(
       selectedClassId,
       selectedClass.academyId,
-      setClassAttendances,
-      () => setClassAttendances([]),
+      setAllClassAttendances,
+      () => setAllClassAttendances([]),
     );
   }, [selectedClassId, isStaff, classes]);
 
   useEffect(() => {
     const selectedClass = classes.find((c) => c.id === selectedClassId);
     if (!selectedClassId || !isStaff || !selectedClass) {
-      setClassRsvps([]);
+      setAllClassRsvps([]);
       setClassRsvpsLoading(false);
       return undefined;
     }
 
-    setClassRsvps([]);
+    setAllClassRsvps([]);
     setClassRsvpsLoading(true);
 
     return subscribeToClassRsvps(
       selectedClassId,
       selectedClass.academyId,
       (records) => {
-        setClassRsvps(records);
+        setAllClassRsvps(records);
         setClassRsvpsLoading(false);
       },
       () => {
@@ -1371,6 +1371,27 @@ const CalendarView: React.FC<CalendarViewProps> = ({
         }),
     [attendances, classStartById, currentUserId],
   );
+
+  const studentById = useMemo(() => {
+    const records = new Map<string, FirestoreEntity<UserRecord>>();
+    academyStudents.forEach((entry) => {
+      records.set(entry.id, entry);
+    });
+    return records;
+  }, [academyStudents]);
+
+  // Aluno inativo (status 'suspended') nao aparece em nada da presenca da aula: nem pela
+  // confirmacao de ida, nem por presenca de antes de ser desativado. Os registros continuam no
+  // banco; ao reativar, ele volta. Tudo daqui para baixo le estas listas, nunca as brutas.
+  const classAttendances = useMemo(
+    () => allClassAttendances.filter((entry) => studentById.get(entry.userId)?.status !== 'suspended'),
+    [allClassAttendances, studentById],
+  );
+  const classRsvps = useMemo(
+    () => allClassRsvps.filter((entry) => studentById.get(entry.userId)?.status !== 'suspended'),
+    [allClassRsvps, studentById],
+  );
+
   // Previa do que a Cloud Function vai decidir: o aluno merece saber ANTES de bater o QR que
   // aquela aula nao vai virar presenca. Quem decide de verdade e o backend.
   // Quantas das presencas desta aula realmente contam. O professor precisa enxergar a diferenca:
@@ -1436,25 +1457,10 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     return records;
   }, [classRsvps]);
 
-  const studentById = useMemo(() => {
-    const records = new Map<string, FirestoreEntity<UserRecord>>();
-    academyStudents.forEach((entry) => {
-      records.set(entry.id, entry);
-    });
-    return records;
-  }, [academyStudents]);
-
-  // Aluno inativo (status 'suspended') nao aparece na lista de presenca: um RSVP antigo (feito
-  // antes de ser desativado) nao o traz de volta. So volta depois de reativado.
-  const activeClassRsvps = useMemo(
-    () => classRsvps.filter((entry) => studentById.get(entry.userId)?.status !== 'suspended'),
-    [classRsvps, studentById],
-  );
-
   const selectedClassRsvpCount = selectedClass
     ? classRsvpsLoading
       ? (selectedClass.rsvpCount ?? 0)
-      : activeClassRsvps.length
+      : classRsvps.length
     : 0;
 
   const confirmedRoster = useMemo(() => {
@@ -1463,8 +1469,6 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     classAttendances.forEach((entry) => userIds.add(entry.userId));
 
     return Array.from(userIds)
-      // Presenca ja registrada continua aparecendo (historico de quem foi desativado depois).
-      .filter((userId) => attendanceByUserId.has(userId) || studentById.get(userId)?.status !== 'suspended')
       .map((userId) => {
         const rsvp = rsvpByUserId.get(userId);
         const attendance = attendanceByUserId.get(userId);
@@ -1496,8 +1500,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({
       .map(({ entry, at }) => ({ id: entry.id, name: nameFor(entry.userId), at }));
   }, [classAttendances, confirmedRoster]);
 
-  // Inativos (status 'suspended') nao entram na lista para marcar presenca; studentById segue
-  // com todos para aulas antigas continuarem mostrando o nome de quem foi inativado depois.
+  // Inativos (status 'suspended') nao entram na lista para marcar presenca. studentById segue
+  // com todos: e por ele que se sabe quem esta inativo.
   const activeAcademyStudents = useMemo(
     () => academyStudents.filter((student) => student.status !== 'suspended'),
     [academyStudents],
@@ -1651,13 +1655,13 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     const busyKey = `remove_${studentId}`;
     const removedRecord = classAttendances.find((a) => a.userId === studentId);
     setStudentErrorById((prev) => ({ ...prev, [studentId]: '' }));
-    setClassAttendances((prev) => prev.filter((a) => a.userId !== studentId));
+    setAllClassAttendances((prev) => prev.filter((a) => a.userId !== studentId));
     setBusyByClass((prev) => ({ ...prev, [busyKey]: true }));
     try {
       await onRemoveStudentPresent?.(classId, studentId);
     } catch (error) {
       if (removedRecord) {
-        setClassAttendances((prev) => [...prev, removedRecord]);
+        setAllClassAttendances((prev) => [...prev, removedRecord]);
       }
       const msg = error instanceof Error ? error.message : t('Erro ao remover presença.');
       setStudentErrorById((prev) => ({ ...prev, [studentId]: msg }));
@@ -1674,7 +1678,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     const nameOf = (userId: string) => confirmedRoster.find((entry) => entry.userId === userId)?.displayName
       ?? studentById.get(userId)?.displayName
       ?? t('Aluno');
-    const missed = activeClassRsvps.filter((entry) => !presentSet.has(entry.userId)).map((entry) => entry.userDisplayName || nameOf(entry.userId));
+    const missed = classRsvps.filter((entry) => !presentSet.has(entry.userId)).map((entry) => entry.userDisplayName || nameOf(entry.userId));
     const newcomers = presentIds
       .filter((userId) => {
         const student = studentById.get(userId);
@@ -1711,7 +1715,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
       title: selectedClass.title,
       timeLabel: classTimeRange(selectedClass),
       present: presentIds.length,
-      confirmed: activeClassRsvps.length,
+      confirmed: classRsvps.length,
       missed,
       newcomers,
       near: near.sort((left, right) => left.remaining - right.remaining),
