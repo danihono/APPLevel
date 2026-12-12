@@ -229,6 +229,14 @@ export const registerAttendance = onCall(callableOptions, async (request) => {
 
   assertCondition(classData.academyId === actor.academyId || actor.role === 'superadmin', 'permission-denied', 'Aula fora da sua academia.');
   assertCondition(targetUser.academyId === classData.academyId, 'permission-denied', 'Usuario e aula precisam pertencer a mesma academia.');
+  // Aluno inativo nao recebe presenca: precisa ser reativado antes.
+  assertCondition(
+    targetUser.status !== 'suspended',
+    'failed-precondition',
+    targetUserId === actor.uid
+      ? 'Sua conta esta desativada. Peca a reativacao ao professor.'
+      : 'Aluno inativo. Reative o aluno para marcar presenca.',
+  );
   const isManualByStaff = checkInMethod === 'manual' && (actor.role === 'professor' || actor.role === 'superadmin');
   const isQrCheckin = checkInMethod === 'qr';
   assertCondition(

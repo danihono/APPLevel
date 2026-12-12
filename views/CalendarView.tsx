@@ -1338,11 +1338,6 @@ const CalendarView: React.FC<CalendarViewProps> = ({
       : t('Veja as aulas de hoje em lista, com leitura rápida e acesso direto aos detalhes.');
 
   const selectedClass = selectedClassId ? classes.find((entry) => entry.id === selectedClassId) ?? null : null;
-  const selectedClassRsvpCount = selectedClass
-    ? classRsvpsLoading
-      ? (selectedClass.rsvpCount ?? 0)
-      : classRsvps.length
-    : 0;
   const canManageSelected = isStaff
     && selectedClass
     && (userRole === UserRole.PROFESSOR || userRole === UserRole.SUPERADMIN || selectedClass.professorId === currentUserId);
@@ -1449,12 +1444,27 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     return records;
   }, [academyStudents]);
 
+  // Aluno inativo (status 'suspended') nao aparece na lista de presenca: um RSVP antigo (feito
+  // antes de ser desativado) nao o traz de volta. So volta depois de reativado.
+  const activeClassRsvps = useMemo(
+    () => classRsvps.filter((entry) => studentById.get(entry.userId)?.status !== 'suspended'),
+    [classRsvps, studentById],
+  );
+
+  const selectedClassRsvpCount = selectedClass
+    ? classRsvpsLoading
+      ? (selectedClass.rsvpCount ?? 0)
+      : activeClassRsvps.length
+    : 0;
+
   const confirmedRoster = useMemo(() => {
     const userIds = new Set<string>();
     classRsvps.forEach((entry) => userIds.add(entry.userId));
     classAttendances.forEach((entry) => userIds.add(entry.userId));
 
     return Array.from(userIds)
+      // Presenca ja registrada continua aparecendo (historico de quem foi desativado depois).
+      .filter((userId) => attendanceByUserId.has(userId) || studentById.get(userId)?.status !== 'suspended')
       .map((userId) => {
         const rsvp = rsvpByUserId.get(userId);
         const attendance = attendanceByUserId.get(userId);
@@ -1471,10 +1481,9 @@ const CalendarView: React.FC<CalendarViewProps> = ({
           gradeProgress: student ? getGradeProgressLabel(student, progressionRules) : null,
         };
       })
-      .sort((left, right) =>
-        left.sourceOrder - right.sourceOrder
-        || left.displayName.localeCompare(right.displayName, 'pt-BR'),
-      );
+      // So pelo nome (A a Z): quem o professor marca entra na posicao certa da lista, em vez de
+      // ir para o fim depois dos que confirmaram ida. Ajuda a conferir quem esta na aula.
+      .sort((left, right) => left.displayName.localeCompare(right.displayName, 'pt-BR'));
   }, [attendanceByUserId, classAttendances, classRsvps, progressionRules, rsvpByUserId, studentById]);
 
   // QR ao vivo: os ultimos que entraram (mais recente primeiro).
@@ -1665,7 +1674,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     const nameOf = (userId: string) => confirmedRoster.find((entry) => entry.userId === userId)?.displayName
       ?? studentById.get(userId)?.displayName
       ?? t('Aluno');
-    const missed = classRsvps.filter((entry) => !presentSet.has(entry.userId)).map((entry) => entry.userDisplayName || nameOf(entry.userId));
+    const missed = activeClassRsvps.filter((entry) => !presentSet.has(entry.userId)).map((entry) => entry.userDisplayName || nameOf(entry.userId));
     const newcomers = presentIds
       .filter((userId) => {
         const student = studentById.get(userId);
@@ -1702,7 +1711,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
       title: selectedClass.title,
       timeLabel: classTimeRange(selectedClass),
       present: presentIds.length,
-      confirmed: classRsvps.length,
+      confirmed: activeClassRsvps.length,
       missed,
       newcomers,
       near: near.sort((left, right) => left.remaining - right.remaining),

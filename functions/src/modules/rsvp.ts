@@ -54,6 +54,15 @@ export const toggleClassRsvp = onCall(callableOptions, async (request) => {
       return { rsvped: false };
     }
 
+    // Tirar a confirmacao de um inativo continua liberado; confirmar ida, nao.
+    assertCondition(
+      targetUser.status !== 'suspended',
+      'failed-precondition',
+      isSelfToggle
+        ? 'Sua conta esta desativada. Peca a reativacao ao professor.'
+        : 'Aluno inativo. Reative o aluno para confirmar a ida.',
+    );
+
     const now = Timestamp.now();
     const rsvp: ClassRsvpDoc = {
       academyId: classData.academyId,
