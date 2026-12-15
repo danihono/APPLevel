@@ -194,6 +194,7 @@ export {
   setUserRole,
   switchActiveAcademy,
   syncOwnUserEmail,
+  transferJoinRequest,
   startLessonQuiz,
   startClassSession,
   submitAttendanceRequest,
