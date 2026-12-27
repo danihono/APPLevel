@@ -810,6 +810,16 @@ const RedesignPreview: React.FC = () => {
             onCreateClass={async () => delay({ requestedCount: 1, createdCount: 1, skippedCount: 0, skipped: [] }) as never}
             onEditClass={async () => delay({ requestedCount: 1, updatedCount: 1, skippedCount: 0, skipped: [] }) as never}
             onDeleteClass={async () => delay({ requestedCount: 1, deletedCount: 1, skippedCount: 0, skipped: [] }) as never}
+            onRecognizeClassPhoto={async (classId) => delay({
+              classId,
+              enrolledCount: 18,
+              // Posicoes ficticias: qualquer imagem serve para ver a tela.
+              faces: [0, 1, 2, 3].map((index) => ({
+                box: { x: 0.08 + index * 0.23, y: 0.2, width: 0.14, height: 0.2 },
+                userId: index < 3 ? studentIds[index + 8] ?? null : null,
+                confidence: index < 2 ? 'high' as const : index === 2 ? 'low' as const : null,
+              })),
+            })}
             onStartClass={async (classId) => {
               const session = await delay({
                 classId,

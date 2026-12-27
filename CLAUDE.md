@@ -127,6 +127,7 @@ Região global: `southamerica-east1`; `maxInstances: 10`.
 | `auth.ts` | Academias, criação de usuários, papéis, signup, perfis, graduações |
 | `classes.ts` | Agendamento de aulas, sessões de aula, QR code dinâmico |
 | `attendance.ts` | Registro/solicitação/aprovação de presença (+ triggers) |
+| `faceRecognition.ts` | Presença por foto do grupo: cadastro do rosto e sugestão de quem está na foto |
 | `progression.ts` | Avaliação e reconstrução da progressão de faixa do usuário |
 | `ranking.ts` | Recálculo de rankings de usuários e academias |
 | `missions.ts` | Missões gamificadas e progresso do usuário |
@@ -144,6 +145,8 @@ Região global: `southamerica-east1`; `maxInstances: 10`.
 ### Fluxos-chave
 - **Login:** autenticação → `validateSessionAccess` → custom claims → acesso à academia
 - **Presença:** `registerAttendance` → trigger `onAttendanceCreated` → progressão + ranking
+- **Presença por foto:** `addFacePhoto` (aluno no Perfil ou equipe na ficha) → `recognizeClassPhoto` só *sugere* →
+  professor aprova → `registerAttendance` por aluno (`sourceDevice: 'class_photo'`)
 - **Aula:** `startClassSession` + QR dinâmico (`generateClassQrCode`) → `finishClassSession`
 - **Learning:** trilhas → cursos → lições → blocos/quizzes (`submitLessonQuiz`)
 - **Finanças:** produtos/serviços → vendas → pagamentos → receitas/despesas
@@ -152,7 +155,7 @@ Região global: `southamerica-east1`; `maxInstances: 10`.
 
 Todas segmentadas por `academyId`:
 
-`users`, `academies`, `classes`, `attendances`, `graduations`, `missions`,
+`users`, `academies`, `classes`, `attendances`, `face_profiles`, `graduations`, `missions`,
 `rankings`, `competitions`, `fights`, `notifications`,
 `learning_*` (tracks, courses, lessons, quizzes, progress),
 `finance_*` (products, services, sales, payments, revenues, expenses),
@@ -220,6 +223,11 @@ Perfil (salvo em `users/{uid}.language` e no `localStorage`). Sem biblioteca ext
   que cria a presença e reconte com `syncClassAttendanceCount` (`functions/src/services/userState.ts`).
   Nunca grave "valor lido + 1": o professor marca vários alunos em sequência e as chamadas se
   sobrepõem. Para consertar contadores antigos: `npm run firebase:fix:class-attendance-counts -- --dryRun`.
+- Reconhecimento facial (`functions/src/services/faceRecognition.ts` e `faceMatching.ts`): roda dentro da
+  function com `@vladmandic/face-api` + TensorFlow WASM, sem serviço externo. **Nunca importe essas libs no
+  topo de um módulo** (deixaria a partida de todas as functions lenta). Fotos não são guardadas; os vetores
+  ficam em `face_profiles/{uid}`, dado biométrico que nenhum cliente lê. Trocar o modelo exige mudar
+  `FACE_MODEL_VERSION` (os alunos cadastram de novo).
 - `.lv-field` existe duas vezes: no redesign (`redesign.css`, rótulo + controle) e no login
   (`index.css`, campo com ícone, fundo branco e centralizado). Formulário do redesign precisa
   neutralizar o do login no próprio CSS da tela (ex.: `.rd-academy__form .lv-field`).

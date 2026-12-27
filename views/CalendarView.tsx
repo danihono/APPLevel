@@ -22,9 +22,11 @@ import BeltImage from '../components/BeltImage';
 import ScreenHeader from '../components/redesign/ScreenHeader';
 import { useRedesignShell } from '../components/redesign/ShellContext';
 import './redesign/calendar.css';
+import ClassPhotoAttendance from '../components/ClassPhotoAttendance';
 import { getMyClassRsvp, subscribeToClassAttendances, subscribeToClassRsvps, type FirestoreEntity } from '../services/firebase/data';
 import {
   backendFunctions,
+  type ClassPhotoRecognition,
   type ClassScheduleMutationSkippedItem,
   type CreateClassScheduleBatchResult,
   type DeleteClassScheduleResult,
@@ -81,7 +83,9 @@ interface CalendarViewProps {
   // Resolve com o motivo quando a presenca foi registrada mas nao conta como aula; null = normal.
   onRegisterAttendance: (classId: string, qrToken?: string) => Promise<AttendanceNonCountingReason | null>;
   onSubmitAttendanceRequest: (classId: string) => Promise<void>;
-  onMarkStudentPresent?: (classId: string, targetUserId: string) => Promise<void>;
+  onMarkStudentPresent?: (classId: string, targetUserId: string, sourceDevice?: string) => Promise<void>;
+  /** IA que sugere quem esta na foto do grupo. Nao grava nada: o professor aprova. */
+  onRecognizeClassPhoto?: (classId: string, imageBase64: string) => Promise<ClassPhotoRecognition>;
   onRemoveStudentPresent?: (classId: string, targetUserId: string) => Promise<void>;
   onOpenStudent?: (studentId: string) => void;
   /** Aluno: abre a tela de check-in por QR (redesign). Sem ela, "Fazer check-in" abre o detalhe da aula. */
@@ -841,6 +845,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   onRegisterAttendance,
   onSubmitAttendanceRequest,
   onMarkStudentPresent,
+  onRecognizeClassPhoto,
   onRemoveStudentPresent,
   onOpenStudent,
   onStartCheckin,
@@ -902,6 +907,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   const [allClassRsvps, setAllClassRsvps] = useState<Array<FirestoreEntity<ClassRsvpRecord>>>([]);
   const [classRsvpsLoading, setClassRsvpsLoading] = useState(false);
   const [studentErrorById, setStudentErrorById] = useState<Record<string, string>>({});
+  const [photoClassId, setPhotoClassId] = useState<string | null>(null);
   const [presencaSearch, setPresencaSearch] = useState('');
   const [presencaBeltFilter, setPresencaBeltFilter] = useState('all');
   const [presencaStudentTypeFilter, setPresencaStudentTypeFilter] = useState<PresencaStudentTypeFilter>('all');
@@ -1634,12 +1640,12 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   /** Marca a presenca na mao. Devolve se deu certo (o erro fica em studentErrorById). */
-  async function handleMarkStudentPresent(classId: string, studentId: string): Promise<boolean> {
+  async function handleMarkStudentPresent(classId: string, studentId: string, sourceDevice?: string): Promise<boolean> {
     const busyKey = `manual_${studentId}`;
     setStudentErrorById((prev) => ({ ...prev, [studentId]: '' }));
     setBusyByClass((prev) => ({ ...prev, [busyKey]: true }));
     try {
-      await onMarkStudentPresent?.(classId, studentId);
+      await onMarkStudentPresent?.(classId, studentId, sourceDevice);
       hapticConfirm();
       return true;
     } catch (error) {
@@ -2819,6 +2825,13 @@ const CalendarView: React.FC<CalendarViewProps> = ({
 
                   {sheetTab === 'agendamento' ? (
                     <div style={{ padding: '0 20px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      {onRecognizeClassPhoto && (selectedClass.status === 'active' || selectedClass.status === 'finished') ? (
+                        <button type="button" className="lv-btn lv-btn--neutral lv-btn--block" onClick={() => setPhotoClassId(selectedClass.id)}>
+                          <Camera size={16} aria-hidden="true" />
+                          {t('Presença por foto do grupo')}
+                        </button>
+                      ) : null}
+
                       {/* Seção confirmados */}
                       <p style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-soft)' }}>
                         {t('Confirmados ({count})', { count: confirmedRoster.length })}
@@ -3536,6 +3549,13 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
               ) : null}
 
+              {onRecognizeClassPhoto ? (
+                <button type="button" className="lv-btn lv-btn--neutral lv-btn--block" onClick={() => setPhotoClassId(finishConfirmClassId)} disabled={finishBusy}>
+                  <Camera size={16} aria-hidden="true" />
+                  {t('Presença por foto do grupo')}
+                </button>
+              ) : null}
+
               <div className={`rd-finish__qr${finishQrOpen ? ' is-open' : ''}`}>
                 <button type="button" className="rd-finish__qr-btn" onClick={() => setFinishQrOpen((open) => !open)} aria-expanded={finishQrOpen}>
                   <QrCode size={18} aria-hidden="true" />
@@ -3578,6 +3598,21 @@ const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         );
       })() : null}
+
+      {photoClassId && onRecognizeClassPhoto ? (
+        <ClassPhotoAttendance
+          students={activeAcademyStudents.map((student) => ({
+            id: student.id,
+            name: student.displayName,
+            avatar: photoToAvatar(student.photoPath),
+          }))}
+          presentIds={new Set(attendanceByUserId.keys())}
+          errorById={studentErrorById}
+          onRecognize={(imageBase64) => onRecognizeClassPhoto(photoClassId, imageBase64)}
+          onApprove={(studentId) => handleMarkStudentPresent(photoClassId, studentId, 'class_photo')}
+          onClose={() => setPhotoClassId(null)}
+        />
+      ) : null}
 
       {scannerOpen ? (
         <div

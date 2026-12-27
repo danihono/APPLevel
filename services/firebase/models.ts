@@ -75,6 +75,8 @@ export interface UserRecord {
   // Faixa preta: override manual do grau (0-9). null/ausente = grau derivado da data da preta.
   blackBeltDegreeManual?: number | null;
   photoPath?: string;
+  /** Fotos de rosto cadastradas para a presenca por foto do grupo. */
+  facePhotoCount?: number;
   attendanceCount: number;
   attendanceCountBonus?: number;
   attendanceCountAtBeltStart?: number;

@@ -1426,3 +1426,58 @@ html.dark .rd-cal__ghost {
 .rd-cal__text-link--center {
   align-self: center;
 }
+
+/* ─── Presenca por foto do grupo (ClassPhotoAttendance) ──────────────────── */
+.rd-photo-backdrop { z-index: 78; } /* acima do "Encerrar aula" (75), abaixo do leitor de QR (80) */
+
+.rd-photo__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rd-photo__head h2 { font-size: 1.2rem; font-weight: 800; }
+.rd-photo__copy { font-size: 0.88rem; line-height: 1.5; color: var(--lv-text-muted); }
+
+.rd-photo__picture {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--lv-r-md);
+}
+.rd-photo__picture > img { display: block; width: 100%; height: auto; }
+.rd-photo__box {
+  position: absolute;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.rd-photo__box.is-known { border-color: var(--lv-primary); }
+
+.rd-photo__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.rd-photo__row { display: flex; align-items: center; gap: 10px; }
+.rd-photo__face {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.rd-photo__face--profile {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--lv-sunken);
+  color: var(--lv-text-soft);
+  font-weight: 800;
+}
+.rd-photo__face--profile img { width: 100%; height: 100%; object-fit: cover; }
+.rd-photo__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rd-photo__who select { width: 100%; min-height: 40px; font-size: 0.88rem; text-overflow: ellipsis; }
+.rd-photo__note { font-size: 0.74rem; color: var(--lv-text-soft); }
+.rd-photo__note.is-ok { color: var(--lv-success); }
+.rd-photo__note.is-maybe { color: var(--lv-warning); }
+.rd-photo__note.is-error { color: var(--lv-danger); }
+.rd-photo__check { flex: 0 0 24px; width: 24px; height: 24px; accent-color: var(--lv-primary); }
+.rd-photo__done { flex: 0 0 24px; color: var(--lv-success); }
+.rd-photo__actions { display: flex; flex-direction: column; gap: 8px; }

@@ -2357,6 +2357,8 @@ export const deleteMyAccount = onCall(callableOptions, async (request) => {
   // 2) Apaga o doc do usuario PRIMEIRO: assim os triggers (onFightWritten) que dependem do
   //    doc do usuario fazem no-op e nao recriam ranking orfao durante a anonimizacao abaixo.
   await db.collection(COLLECTIONS.users).doc(uid).delete();
+  // Cadastro facial (dado biometrico): sai junto com a conta.
+  await db.collection(COLLECTIONS.faceProfiles).doc(uid).delete();
 
   // 3) Apaga documentos pessoais / de progresso (sem valor de auditoria legal).
   const [

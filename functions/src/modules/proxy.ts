@@ -30,6 +30,10 @@ const ALLOWED_CALLABLES = new Set([
   'generateClassQrCode',
   'registerAttendance',
   'removeAttendance',
+  // Presenca por foto do grupo (reconhecimento facial).
+  'addFacePhoto',
+  'removeFacePhotos',
+  'recognizeClassPhoto',
   'submitAttendanceRequest',
   'approveAttendanceRequest',
   'rejectAttendanceRequest',

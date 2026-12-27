@@ -50,9 +50,9 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>O LEVEL JIUJITSU usa a câmera para ler os QR Codes de presença nas aulas e para capturar sua foto de perfil.</string>
+	<string>O LEVEL JIUJITSU usa a câmera para ler os QR Codes de presença nas aulas, capturar sua foto de perfil e, se você autorizar, reconhecer os alunos na foto do grupo para registrar presença.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>O LEVEL JIUJITSU acessa suas fotos para você definir e atualizar sua foto de perfil.</string>
+	<string>O LEVEL JIUJITSU acessa suas fotos para você atualizar sua foto de perfil e, se autorizar, cadastrar seu rosto e usar a foto do grupo na presença.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>O LEVEL JIUJITSU pode salvar imagens na sua galeria.</string>
 	<key>UIBackgroundModes</key>

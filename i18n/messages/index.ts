@@ -25,6 +25,7 @@ import { loginMessages } from './login';
 import { layoutMessages } from './layout';
 import { appMessages } from './app';
 import { commonMessages } from './common';
+import { faceRecognitionMessages } from './face-recognition';
 import { rdCalendarMessages } from './rd-calendar';
 import { rdCheckinMessages } from './rd-checkin';
 import { rdClassModalsMessages } from './rd-class-modals';
@@ -42,6 +43,7 @@ import { rdSuperadminMessages } from './rd-superadmin';
 
 export const messages: MessageCatalog = {
   ...commonMessages,
+  ...faceRecognitionMessages,
   ...appMessages,
   ...layoutMessages,
   ...loginMessages,

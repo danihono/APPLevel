@@ -103,7 +103,8 @@ service cloud.firestore {
           'nextStripeAttendanceTarget', 'nextBeltAttendanceTarget',
           'currentStripeProgress', 'classesToNextStripe',
           'currentBeltProgress', 'totalClassesToNextBelt',
-          'rankingPoints', 'missionPoints', 'competitionPoints', 'beltPromotions'
+          'rankingPoints', 'missionPoints', 'competitionPoints', 'beltPromotions',
+          'facePhotoCount'
         ]);
 
       allow delete: if isSuperAdmin() || (isAdmin() && sameAcademy(resource.data.academyId));
@@ -157,6 +158,12 @@ service cloud.firestore {
       allow read: if sameAcademy(resource.data.academyId)
         && (isAcademyStaff(resource.data.academyId) || isSelf(resource.data.userId));
       allow write: if false;
+    }
+
+    // Vetores do reconhecimento facial (dado biometrico): nenhum cliente le nem grava, nem o
+    // superadmin. So as Cloud Functions acessam.
+    match /face_profiles/{userId} {
+      allow read, write: if false;
     }
 
     match /graduations/{graduationId} {

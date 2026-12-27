@@ -50,6 +50,11 @@ import {
   submitAttendanceRequest,
 } from './modules/attendance';
 import {
+  addFacePhoto,
+  recognizeClassPhoto,
+  removeFacePhotos,
+} from './modules/faceRecognition';
+import {
   approveFightVideoSubmission,
   rejectFightVideoSubmission,
   submitFightVideoSubmission,
@@ -129,6 +134,9 @@ setGlobalOptions({
 });
 
 export {
+  addFacePhoto,
+  recognizeClassPhoto,
+  removeFacePhotos,
   adminUpdateInstructorProfile,
   adjustProductStock,
   approveGraduationRequest,

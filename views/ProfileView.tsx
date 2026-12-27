@@ -14,6 +14,7 @@ import { commitmentLevelClass, commitmentNote } from '../components/CommitmentBa
 import type { CommitmentResult } from '../commitmentScale';
 import { nonCountingReasonLabel } from '../classRules';
 import {
+  ScanFace,
   AlertTriangle,
   ArrowLeftRight,
   Award,
@@ -41,6 +42,7 @@ import {
 } from 'lucide-react';
 import BeltImage from '../components/BeltImage';
 import DateField from '../components/DateField';
+import FacePhotoPanel from '../components/FacePhotoPanel';
 import ExamRulesModal from '../components/ExamRulesModal';
 import PushSettingsPanel from '../components/PushSettingsPanel';
 import LanguagePicker from '../components/LanguagePicker';
@@ -96,6 +98,7 @@ interface ProfileViewProps {
 // Linhas que abrem um painel embaixo (o resto navega ou abre modal).
 type ProfileSection =
   | 'dados-pessoais'
+  | 'reconhecimento-facial'
   | 'faixa-grau'
   | 'acesso-email'
   | 'aparencia'
@@ -1110,6 +1113,21 @@ const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             ),
           })}
+
+          {profile.role === 'student' ? renderRow({
+            id: 'reconhecimento-facial',
+            icon: <ScanFace size={18} />,
+            label: t('Reconhecimento facial'),
+            open: openSection === 'reconhecimento-facial',
+            onClick: () => toggleSection('reconhecimento-facial'),
+            children: (
+              <FacePhotoPanel
+                photoCount={profile.facePhotoCount ?? 0}
+                birthDate={profile.birthDate}
+                kidsCategory={profile.kidsCategory}
+              />
+            ),
+          }) : null}
 
           {renderRow({
             id: 'acesso-email',

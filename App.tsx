@@ -1905,9 +1905,17 @@ const App: React.FC = () => {
     }
   }
 
-  async function handleMarkStudentForClass(classId: string, targetUserId: string) {
+  async function handleMarkStudentForClass(classId: string, targetUserId: string, sourceDevice?: string) {
     try {
-      await backendFunctions.registerAttendance({ classId, targetUserId });
+      await backendFunctions.registerAttendance({ classId, targetUserId, sourceDevice });
+    } catch (error) {
+      throw new Error(getErrorMessage(error));
+    }
+  }
+
+  async function handleRecognizeClassPhoto(classId: string, imageBase64: string) {
+    try {
+      return await backendFunctions.recognizeClassPhoto({ classId, imageBase64 });
     } catch (error) {
       throw new Error(getErrorMessage(error));
     }
@@ -3118,6 +3126,7 @@ const App: React.FC = () => {
             onRegisterAttendance={handleRegisterAttendance}
             onSubmitAttendanceRequest={handleSubmitAttendanceRequest}
             onMarkStudentPresent={handleMarkStudentForClass}
+            onRecognizeClassPhoto={handleRecognizeClassPhoto}
             onRemoveStudentPresent={handleRemoveStudentFromClass}
             onStartCheckin={isStaff ? undefined : openStudentCheckin}
             onOpenStudent={(studentId) => {

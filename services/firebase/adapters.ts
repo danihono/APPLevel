@@ -171,6 +171,7 @@ export function toUiUser(params: {
     cpf: user.cpf,
     role: toUserRole(user.role),
     avatar: user.photoPath && user.photoPath.startsWith('http') ? user.photoPath : undefined,
+    facePhotoCount: user.facePhotoCount ?? 0,
     belt: toBeltColor(user.belt),
     grade: user.grade ?? user.stripes ?? 0,
     stripes: user.stripes,

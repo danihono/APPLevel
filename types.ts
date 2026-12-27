@@ -49,6 +49,7 @@ export interface User {
   cpf?: string;
   role: UserRole;
   avatar?: string;
+  facePhotoCount?: number;
   belt: BeltColor;
   grade: number;
   stripes: number; // 0-4

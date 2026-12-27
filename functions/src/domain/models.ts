@@ -4,6 +4,7 @@ export const COLLECTIONS = {
   attendanceRequests: 'attendance_requests',
   classRsvps: 'class_rsvps',
   classes: 'classes',
+  faceProfiles: 'face_profiles',
   competitions: 'competitions',
   fights: 'fights',
   fightVideoSubmissions: 'fight_video_submissions',
@@ -150,6 +151,8 @@ export interface UserDoc {
   // Faixa preta: override manual do grau (0..9). null/ausente = grau derivado da data da preta.
   blackBeltDegreeManual?: number | null;
   photoPath?: string;
+  // Quantas fotos de rosto o aluno cadastrou (os vetores ficam em face_profiles, sem leitura no app).
+  facePhotoCount?: number;
   attendanceCount: number;
   attendanceCountBonus?: number;
   attendanceCountAtBeltStart?: number;
@@ -177,6 +180,18 @@ export interface UserDoc {
   lastGradeApprovalAt?: FirebaseFirestore.Timestamp;
   plainPassword?: string;
   createdAt: FirebaseFirestore.Timestamp;
+  updatedAt: FirebaseFirestore.Timestamp;
+}
+
+/** `face_profiles/{userId}`: dado biometrico. So as Cloud Functions leem e gravam. */
+export interface FaceProfileDoc {
+  modelVersion: string;
+  samples: Array<{ descriptor: number[]; createdAt: FirebaseFirestore.Timestamp }>;
+  consent: {
+    acceptedAt: FirebaseFirestore.Timestamp;
+    acceptedBy: string;
+    byGuardian: boolean;
+  };
   updatedAt: FirebaseFirestore.Timestamp;
 }
 

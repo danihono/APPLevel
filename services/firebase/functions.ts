@@ -29,6 +29,19 @@ type SignupAcademyRecord = {
   timezone: string;
 };
 
+/** Rosto achado na foto do grupo. `box` em fracao da imagem (0..1); sem `userId` = nao identificado. */
+export interface RecognizedClassFace {
+  box: { x: number; y: number; width: number; height: number };
+  userId: string | null;
+  confidence: 'high' | 'low' | null;
+}
+
+export interface ClassPhotoRecognition {
+  classId: string;
+  enrolledCount: number;
+  faces: RecognizedClassFace[];
+}
+
 export interface CreateClassScheduleOccurrencePayload {
   scheduledStart: string;
   scheduledEnd: string;
@@ -353,6 +366,15 @@ export const backendFunctions = {
     countsAsAttendance: boolean;
     nonCountingReason: AttendanceNonCountingReason | null;
   }>('registerAttendance', payload),
+
+  addFacePhoto: (payload: { userId?: string; imageBase64: string; consent: boolean; guardianConsent: boolean }) =>
+    callFunction<{ userId: string; photoCount: number }>('addFacePhoto', payload),
+
+  removeFacePhotos: (payload: { userId?: string }) =>
+    callFunction<{ userId: string; photoCount: number }>('removeFacePhotos', payload),
+
+  recognizeClassPhoto: (payload: { classId: string; imageBase64: string }) =>
+    callFunction<ClassPhotoRecognition>('recognizeClassPhoto', payload),
 
   removeAttendance: (payload: { classId: string; targetUserId: string }) =>
     callFunction<{ classId: string; userId: string }>('removeAttendance', payload),

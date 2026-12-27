@@ -22,6 +22,7 @@ import AvatarWithBelt from '../components/AvatarWithBelt';
 import { CommitmentBar } from '../components/CommitmentBar';
 import { resolveMonthlyCommitment } from '../commitmentScale';
 import DateField from '../components/DateField';
+import FacePhotoPanel from '../components/FacePhotoPanel';
 import ProgressBar from '../components/ProgressBar';
 import { subscribeToUserAttendances, subscribeToUserGraduations, type FirestoreEntity } from '../services/firebase/data';
 import type { AttendanceRecord, ClassRecord, GraduationApprovalRequestRecord, GraduationRecord } from '../services/firebase/models';
@@ -728,6 +729,19 @@ const StudentDetailView: React.FC<StudentDetailViewProps> = ({
           </div>
         ) : null}
       </section>
+
+      {onAdminUpdateStudentPhoto && student.status !== 'suspended' ? (
+        <section className="app-panel app-panel-pad space-y-4">
+          <h2 className="text-xl font-bold">{t('Reconhecimento facial')}</h2>
+          <FacePhotoPanel
+            key={student.id}
+            studentId={student.id}
+            photoCount={student.facePhotoCount ?? 0}
+            birthDate={student.birthDate}
+            kidsCategory={student.kidsCategory}
+          />
+        </section>
+      ) : null}
 
       {(onAdminUpdateStudentProfile || onAdminUpdateStudentTimeline) ? (
         <form onSubmit={handleSaveFullProfile} className="space-y-6">
