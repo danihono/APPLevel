@@ -1,6 +1,6 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentCreated, onDocumentDeleted } from 'firebase-functions/v2/firestore';
-import { onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   AttendanceDoc,
   AttendanceRequestDoc,
@@ -33,8 +33,16 @@ import { syncClassAttendanceCount, syncUserDerivedState } from '../services/user
 
 const callableOptions = { region: 'southamerica-east1', invoker: 'public' as const };
 
-async function ensureNoAttendanceDuplicate(academyId: string, classId: string, userId: string): Promise<void> {
-  const duplicateSnapshot = await db
+interface CreateAttendanceResult extends CountingDecision {
+  attendanceId: string;
+}
+
+async function findAttendance(
+  academyId: string,
+  classId: string,
+  userId: string,
+): Promise<CreateAttendanceResult | null> {
+  const snapshot = await db
     .collection(COLLECTIONS.attendances)
     .where('academyId', '==', academyId)
     .where('classId', '==', classId)
@@ -42,11 +50,22 @@ async function ensureNoAttendanceDuplicate(academyId: string, classId: string, u
     .limit(1)
     .get();
 
-  assertCondition(duplicateSnapshot.empty, 'already-exists', 'Presenca ja registrada para este atleta nesta aula.');
+  if (snapshot.empty) {
+    return null;
+  }
+
+  const attendance = snapshot.docs[0].data() as AttendanceDoc;
+  return {
+    attendanceId: snapshot.docs[0].id,
+    // Presencas antigas nao tem o campo: contam normalmente.
+    countsAsAttendance: attendance.countsAsAttendance ?? true,
+    nonCountingReason: attendance.nonCountingReason,
+  };
 }
 
-interface CreateAttendanceResult extends CountingDecision {
-  attendanceId: string;
+async function ensureNoAttendanceDuplicate(academyId: string, classId: string, userId: string): Promise<void> {
+  const existing = await findAttendance(academyId, classId, userId);
+  assertCondition(!existing, 'already-exists', 'Presenca ja registrada para este atleta nesta aula.');
 }
 
 async function createAttendanceRecord(params: {
@@ -390,6 +409,46 @@ export const submitAttendanceRequest = onCall(callableOptions, async (request) =
   };
 });
 
+async function createAttendanceFromRequest(
+  attendanceRequest: AttendanceRequestDoc,
+  actor: { uid: string; role: Role },
+): Promise<CreateAttendanceResult> {
+  const [classSnap, targetUser] = await Promise.all([
+    db.collection(COLLECTIONS.classes).doc(attendanceRequest.classId).get(),
+    getUserDoc(attendanceRequest.userId),
+  ]);
+  assertCondition(classSnap.exists, 'not-found', 'Aula nao encontrada.');
+  const classData = classSnap.data() as ClassDoc;
+
+  assertCondition(
+    classData.status === 'active' || classData.status === 'finished',
+    'failed-precondition',
+    'A aula nao permite mais confirmacao de presenca.',
+  );
+  assertCondition(targetUser.academyId === classData.academyId, 'permission-denied', 'Aluno e aula precisam pertencer a mesma academia.');
+
+  try {
+    return await createAttendanceRecord({
+      classId: attendanceRequest.classId,
+      classData,
+      userId: attendanceRequest.userId,
+      targetUser,
+      checkInMethod: 'request',
+      checkedInBy: actor.uid,
+      checkedInByRole: actor.role,
+    });
+  } catch (error) {
+    // Outra pessoa (ou o QR do aluno) gravou a presenca enquanto o professor aprovava.
+    const existing = error instanceof HttpsError && error.code === 'already-exists'
+      ? await findAttendance(attendanceRequest.academyId, attendanceRequest.classId, attendanceRequest.userId)
+      : null;
+    if (!existing) {
+      throw error;
+    }
+    return existing;
+  }
+}
+
 export const approveAttendanceRequest = onCall(callableOptions, async (request) => {
   const actor = await getRequestContext(request, 'professor');
   assertCondition(
@@ -409,29 +468,17 @@ export const approveAttendanceRequest = onCall(callableOptions, async (request) 
     'permission-denied',
     'Somente a equipe da mesma academia pode aprovar esta solicitacao.',
   );
-  const [classSnap, targetUser] = await Promise.all([
-    db.collection(COLLECTIONS.classes).doc(attendanceRequest.classId).get(),
-    getUserDoc(attendanceRequest.userId),
-  ]);
-  assertCondition(classSnap.exists, 'not-found', 'Aula nao encontrada.');
-  const classData = classSnap.data() as ClassDoc;
 
-  assertCondition(
-    classData.status === 'active' || classData.status === 'finished',
-    'failed-precondition',
-    'A aula nao permite mais confirmacao de presenca.',
+  // A presenca pode ter entrado por outro caminho (QR, marcacao manual, foto) antes da resposta ao
+  // pedido. Recusar por duplicidade deixava o pedido preso na lista: o que foi pedido ja esta feito,
+  // entao so falta fechar o pedido.
+  const existingAttendance = await findAttendance(
+    attendanceRequest.academyId,
+    attendanceRequest.classId,
+    attendanceRequest.userId,
   );
-  assertCondition(targetUser.academyId === classData.academyId, 'permission-denied', 'Aluno e aula precisam pertencer a mesma academia.');
-
-  const { attendanceId, countsAsAttendance, nonCountingReason } = await createAttendanceRecord({
-    classId: attendanceRequest.classId,
-    classData,
-    userId: attendanceRequest.userId,
-    targetUser,
-    checkInMethod: 'request',
-    checkedInBy: actor.uid,
-    checkedInByRole: actor.role,
-  });
+  const { attendanceId, countsAsAttendance, nonCountingReason } = existingAttendance
+    ?? await createAttendanceFromRequest(attendanceRequest, actor);
 
   await requestRef.update({
     status: 'approved',
@@ -512,6 +559,33 @@ export const rejectAttendanceRequest = onCall(callableOptions, async (request) =
   };
 });
 
+// Presenca gravada por qualquer caminho atende o pedido que o aluno tinha feito para a mesma aula.
+async function closePendingAttendanceRequests(attendance: AttendanceDoc): Promise<void> {
+  const snapshot = await db
+    .collection(COLLECTIONS.attendanceRequests)
+    .where('userId', '==', attendance.userId)
+    .where('classId', '==', attendance.classId)
+    .where('status', '==', 'pending')
+    .get();
+  const requests = snapshot.docs.filter((doc) => doc.get('academyId') === attendance.academyId);
+  if (requests.length === 0) {
+    return;
+  }
+
+  const now = Timestamp.now();
+  const batch = db.batch();
+  for (const doc of requests) {
+    batch.update(doc.ref, {
+      status: 'approved',
+      reviewedAt: now,
+      reviewedBy: attendance.checkedInBy,
+      reviewedByRole: attendance.checkedInByRole,
+      updatedAt: now,
+    });
+  }
+  await batch.commit();
+}
+
 export const onAttendanceCreated = onDocumentCreated(
   {
     document: 'attendances/{attendanceId}',
@@ -523,6 +597,11 @@ export const onAttendanceCreated = onDocumentCreated(
       return;
     }
 
+    // Falhar aqui so deixa o pedido na lista (o professor ainda pode aprovar), entao nao pode
+    // impedir o recalculo da progressao.
+    await closePendingAttendanceRequests(attendance).catch((error: unknown) => {
+      console.error('[onAttendanceCreated] Falha ao fechar o pedido de presenca.', attendance.classId, error);
+    });
     await syncUserDerivedState(attendance.userId, attendance.academyId);
   },
 );

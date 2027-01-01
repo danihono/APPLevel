@@ -134,6 +134,19 @@ type ReactivationRequestItem = {
 };
 
 type RequestItem = JoinRequestItem | AttendanceRequestItem | FightVideoRequestItem | ReactivationRequestItem;
+
+function requestKindLabel(kind: RequestItem['kind']): string {
+  switch (kind) {
+    case 'join_request':
+      return t('Pedido de acesso');
+    case 'fight_video_submission':
+      return t('Solicitacao de video');
+    case 'reactivation_request':
+      return t('Reativação');
+    case 'attendance_request':
+      return t('Solicitação de presença');
+  }
+}
 type StaffTab = 'notifications' | 'requests' | 'communication' | 'graduations';
 
 function formatStamp(value?: { toDate(): Date } | null) {
@@ -1371,6 +1384,9 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
                       <span className="lv-avatar lv-avatar--ink" aria-hidden="true">{getInitial(item.title)}</span>
 
                       <div className="rd-notices__request-copy">
+                        <div className="rd-notices__tags">
+                          <span className="rd-notices__type">{requestKindLabel(item.kind)}</span>
+                        </div>
                         <p className="rd-notices__request-name">{item.title}</p>
                         <p className="rd-notices__request-body">{item.body}</p>
                         <p className="rd-notices__request-meta">
@@ -1657,7 +1673,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
                       <span className="lv-avatar lv-avatar--ink" aria-hidden="true">{getInitial(item.title)}</span>
                       <span className="rd-notices__request-copy">
                         <span className="rd-notices__tags">
-                          <span className="rd-notices__type">{t('Pedido de acesso')}</span>
+                          <span className="rd-notices__type">{requestKindLabel(item.kind)}</span>
                         </span>
                         <span className="rd-notices__request-name">{item.title}</span>
                         <span className="rd-notices__tags-row">
@@ -1834,7 +1850,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
                     <span className="lv-avatar lv-avatar--ink" aria-hidden="true">{getInitial(item.title)}</span>
                     <div className="rd-notices__request-copy">
                       <div className="rd-notices__tags">
-                        <span className="rd-notices__type">{t('Solicitacao de video')}</span>
+                        <span className="rd-notices__type">{requestKindLabel(item.kind)}</span>
                       </div>
                       <p className="rd-notices__request-name">{item.title}</p>
                       <p className="rd-notices__request-body">{item.body}</p>
@@ -1899,9 +1915,7 @@ const NotificationsView: React.FC<NotificationsViewProps> = ({
                   <span className="lv-avatar lv-avatar--ink" aria-hidden="true">{getInitial(item.title)}</span>
                   <div className="rd-notices__request-copy">
                     <div className="rd-notices__tags">
-                      <span className="rd-notices__type">
-                        {item.kind === 'reactivation_request' ? t('Reativação') : t('Solicitação de presença')}
-                      </span>
+                      <span className="rd-notices__type">{requestKindLabel(item.kind)}</span>
                     </div>
                     <p className="rd-notices__request-name">{item.title}</p>
                     <p className="rd-notices__request-body">{item.body}</p>

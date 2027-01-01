@@ -144,7 +144,7 @@ Região global: `southamerica-east1`; `maxInstances: 10`.
 
 ### Fluxos-chave
 - **Login:** autenticação → `validateSessionAccess` → custom claims → acesso à academia
-- **Presença:** `registerAttendance` → trigger `onAttendanceCreated` → progressão + ranking
+- **Presença:** `registerAttendance` → trigger `onAttendanceCreated` → fecha o pedido de presença pendente daquela aula + progressão + ranking
 - **Presença por foto:** `addFacePhoto` (aluno no Perfil ou equipe na ficha) → `recognizeClassPhoto` só *sugere* →
   professor aprova → `registerAttendance` por aluno (`sourceDevice: 'class_photo'`)
 - **Aula:** `startClassSession` + QR dinâmico (`generateClassQrCode`) → `finishClassSession`
