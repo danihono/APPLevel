@@ -29,43 +29,19 @@ import {
   sameDecision,
   toDailyCandidate,
 } from '../services/attendanceRules';
+import {
+  classUserAttendanceQuery,
+  closePendingAttendanceRequests,
+  findAttendance,
+  pendingAttendanceRequestsQuery,
+  RecordedAttendance,
+} from '../services/attendanceRequests';
 import { syncClassAttendanceCount, syncUserDerivedState } from '../services/userState';
 
 const callableOptions = { region: 'southamerica-east1', invoker: 'public' as const };
 
-interface CreateAttendanceResult extends CountingDecision {
-  attendanceId: string;
-}
-
-async function findAttendance(
-  academyId: string,
-  classId: string,
-  userId: string,
-): Promise<CreateAttendanceResult | null> {
-  const snapshot = await db
-    .collection(COLLECTIONS.attendances)
-    .where('academyId', '==', academyId)
-    .where('classId', '==', classId)
-    .where('userId', '==', userId)
-    .limit(1)
-    .get();
-
-  if (snapshot.empty) {
-    return null;
-  }
-
-  const attendance = snapshot.docs[0].data() as AttendanceDoc;
-  return {
-    attendanceId: snapshot.docs[0].id,
-    // Presencas antigas nao tem o campo: contam normalmente.
-    countsAsAttendance: attendance.countsAsAttendance ?? true,
-    nonCountingReason: attendance.nonCountingReason,
-  };
-}
-
-async function ensureNoAttendanceDuplicate(academyId: string, classId: string, userId: string): Promise<void> {
-  const existing = await findAttendance(academyId, classId, userId);
-  assertCondition(!existing, 'already-exists', 'Presenca ja registrada para este atleta nesta aula.');
+function assertNoDuplicate(snapshot: FirebaseFirestore.QuerySnapshot): void {
+  assertCondition(snapshot.empty, 'already-exists', 'Presenca ja registrada para este atleta nesta aula.');
 }
 
 async function createAttendanceRecord(params: {
@@ -78,11 +54,11 @@ async function createAttendanceRecord(params: {
   checkedInByRole: Role;
   sourceDevice?: string;
   qrVersion?: number;
-}): Promise<CreateAttendanceResult> {
+}): Promise<RecordedAttendance> {
   const academyId = params.classData.academyId;
   // Antes de tudo: iniciante fora da LEVEL Iniciante nao entra, por nenhum caminho.
   assertBeginnerCanJoinClass(params.classData, params.targetUser);
-  await ensureNoAttendanceDuplicate(academyId, params.classId, params.userId);
+  assertNoDuplicate(await classUserAttendanceQuery(academyId, params.classId, params.userId).get());
 
   // O dia da presenca e o dia da AULA no fuso da academia, nao o do lancamento: um professor
   // que fecha a chamada no dia seguinte nao pode empurrar a presenca para o dia errado.
@@ -102,17 +78,10 @@ async function createAttendanceRecord(params: {
 
   await db.runTransaction(async (transaction) => {
     const [duplicateSnapshot, daySnapshot] = await Promise.all([
-      transaction.get(
-        db
-          .collection(COLLECTIONS.attendances)
-          .where('academyId', '==', academyId)
-          .where('classId', '==', params.classId)
-          .where('userId', '==', params.userId)
-          .limit(1),
-      ),
+      transaction.get(classUserAttendanceQuery(academyId, params.classId, params.userId)),
       transaction.get(dailyAttendanceQuery(academyId, params.userId, classDayKey)),
     ]);
-    assertCondition(duplicateSnapshot.empty, 'already-exists', 'Presenca ja registrada para este atleta nesta aula.');
+    assertNoDuplicate(duplicateSnapshot);
 
     const decisions = resolveDailyCounting([
       ...daySnapshot.docs.map((doc) => toDailyCandidate(doc.id, doc.data() as AttendanceDoc)),
@@ -350,18 +319,6 @@ export const submitAttendanceRequest = onCall(callableOptions, async (request) =
   assertCondition(classData.academyId === actor.academyId, 'permission-denied', 'Aula fora da sua academia.');
   assertCondition(classData.status === 'active', 'failed-precondition', 'A aula precisa estar ativa para solicitar presenca.');
   assertBeginnerCanJoinClass(classData, actor.user);
-  await ensureNoAttendanceDuplicate(classData.academyId, classId, actor.uid);
-
-  const duplicateRequest = await db
-    .collection(COLLECTIONS.attendanceRequests)
-    .where('userId', '==', actor.uid)
-    .where('classId', '==', classId)
-    .where('status', '==', 'pending')
-    .limit(1)
-    .get();
-
-  assertCondition(duplicateRequest.empty, 'already-exists', 'Ja existe uma solicitacao pendente para esta aula.');
-
   const requestRef = db.collection(COLLECTIONS.attendanceRequests).doc();
   const now = Timestamp.now();
   const attendanceRequest: AttendanceRequestDoc = {
@@ -378,7 +335,17 @@ export const submitAttendanceRequest = onCall(callableOptions, async (request) =
     updatedAt: now,
   };
 
-  await requestRef.set(attendanceRequest);
+  // Le e grava na mesma transacao: se a presenca estiver sendo gravada agora, ou ela e vista aqui (e o
+  // pedido nem nasce), ou o trigger dela ja encontra o pedido e o fecha.
+  await db.runTransaction(async (transaction) => {
+    const [attendanceSnapshot, pendingSnapshot] = await Promise.all([
+      transaction.get(classUserAttendanceQuery(classData.academyId, classId, actor.uid)),
+      transaction.get(pendingAttendanceRequestsQuery(classId, actor.uid).limit(1)),
+    ]);
+    assertNoDuplicate(attendanceSnapshot);
+    assertCondition(pendingSnapshot.empty, 'already-exists', 'Ja existe uma solicitacao pendente para esta aula.');
+    transaction.set(requestRef, attendanceRequest);
+  });
 
   // O Head Coach da unidade tambem recebe: ele acompanha os pedidos de todos os professores.
   const headCoachUserId = await getAcademyHeadCoachId(classData.academyId);
@@ -412,7 +379,7 @@ export const submitAttendanceRequest = onCall(callableOptions, async (request) =
 async function createAttendanceFromRequest(
   attendanceRequest: AttendanceRequestDoc,
   actor: { uid: string; role: Role },
-): Promise<CreateAttendanceResult> {
+): Promise<RecordedAttendance> {
   const [classSnap, targetUser] = await Promise.all([
     db.collection(COLLECTIONS.classes).doc(attendanceRequest.classId).get(),
     getUserDoc(attendanceRequest.userId),
@@ -558,33 +525,6 @@ export const rejectAttendanceRequest = onCall(callableOptions, async (request) =
     status: 'rejected' as const,
   };
 });
-
-// Presenca gravada por qualquer caminho atende o pedido que o aluno tinha feito para a mesma aula.
-async function closePendingAttendanceRequests(attendance: AttendanceDoc): Promise<void> {
-  const snapshot = await db
-    .collection(COLLECTIONS.attendanceRequests)
-    .where('userId', '==', attendance.userId)
-    .where('classId', '==', attendance.classId)
-    .where('status', '==', 'pending')
-    .get();
-  const requests = snapshot.docs.filter((doc) => doc.get('academyId') === attendance.academyId);
-  if (requests.length === 0) {
-    return;
-  }
-
-  const now = Timestamp.now();
-  const batch = db.batch();
-  for (const doc of requests) {
-    batch.update(doc.ref, {
-      status: 'approved',
-      reviewedAt: now,
-      reviewedBy: attendance.checkedInBy,
-      reviewedByRole: attendance.checkedInByRole,
-      updatedAt: now,
-    });
-  }
-  await batch.commit();
-}
 
 export const onAttendanceCreated = onDocumentCreated(
   {
