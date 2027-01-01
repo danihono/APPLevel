@@ -38,7 +38,8 @@ import {
   resolveStripeEveryForBelt,
 } from '../services/progression';
 import { sendPushToUsers } from '../services/push';
-import { syncUserDerivedState } from '../services/userState';
+import { countCountedAttendances } from '../services/attendanceTotals';
+import { changeActiveAcademy, syncUserDerivedState } from '../services/userState';
 
 const CPF_LENGTH = 11;
 const callableOptions = { region: 'southamerica-east1', invoker: 'public' as const };
@@ -160,18 +161,6 @@ async function applyStudentBeltGradeUpdate(params: {
   const beltChanged = params.targetUser.belt !== params.belt;
   const stripeChanged = params.targetUser.stripes !== params.stripes;
 
-  const countOrganicAttendances = async (): Promise<number> => {
-    const baseQuery = db
-      .collection(COLLECTIONS.attendances)
-      .where('academyId', '==', params.targetUser.academyId)
-      .where('userId', '==', params.targetUserId);
-    const [totalSnap, nonCountingSnap] = await Promise.all([
-      baseQuery.count().get(),
-      baseQuery.where('countsAsAttendance', '==', false).count().get(),
-    ]);
-    return totalSnap.data().count - nonCountingSnap.data().count;
-  };
-
   if (params.gradeProgress !== undefined || params.desiredBonus !== undefined || beltChanged || stripeChanged) {
     // Reposiciona marco (attendanceCountAtBeltStart) + bonus para o grau exibir exatamente
     // `gradeProgress` aulas. O progresso e derivado de (attendanceCount - marco), onde
@@ -183,7 +172,7 @@ async function applyStudentBeltGradeUpdate(params: {
     // Ajustar marco E bonus juntos (em vez de gravar bonus isolado) cobre o aluno colocado manualmente
     // (poucas aulas reais): bonus isolado o rebaixaria a "colocacao manual" e faria as aulas reais
     // restantes reaparecerem como progresso do novo grau (bug: 21/30 e 51/150 em vez de 0/30 e 30/150).
-    const organic = await countOrganicAttendances();
+    const organic = await countCountedAttendances(params.targetUserId);
     const stripeEvery = resolveStripeEveryForBelt(params.belt, {
       birthDate: params.targetUser.birthDate,
       kidsCategory: params.targetUser.kidsCategory,
@@ -202,7 +191,7 @@ async function applyStudentBeltGradeUpdate(params: {
     belt: params.belt,
     grade: params.grade,
     stripes: params.stripes,
-    ...(attendanceCountAtBeltStart !== undefined ? { attendanceCountAtBeltStart } : {}),
+    ...(attendanceCountAtBeltStart !== undefined ? { attendanceCountAtBeltStart, attendanceTotalsAllUnits: true } : {}),
     ...(attendanceCountBonusToWrite !== undefined ? { attendanceCountBonus: attendanceCountBonusToWrite } : {}),
     ...(params.hasKidsCategoryField ? { kidsCategory: params.kidsCategory ?? null } : {}),
     ...(beltChanged ? { lastGraduationDateOverride: now, blackBeltDegreeManual: null } : {}),
@@ -991,7 +980,10 @@ export const approveJoinRequest = onCall(callableOptions, async (request) => {
     batch.set(userRef, userDoc);
   } else {
     batch.update(userRef, {
-      memberships: FieldValue.arrayUnion(joinRequest.academyId),
+      // Cadastro antigo nao tem `memberships`: sem incluir a unidade atual, o aluno perderia o acesso a ela.
+      memberships: FieldValue.arrayUnion(
+        ...[existingUserSnap.get('academyId') as string | undefined, joinRequest.academyId].filter(Boolean),
+      ),
       updatedAt: now,
     });
   }
@@ -1122,11 +1114,18 @@ export const assignUserToAcademy = onCall(callableOptions, async (request) => {
   await assertNotProtectedHeadCoach(actor, targetUserId, targetUser.academyId);
   await assertAcademyExists(academyId);
 
-  await db.collection(COLLECTIONS.users).doc(targetUserId).update({
-    academyId,
-    updatedAt: Timestamp.now(),
-  });
-  await setClaims(targetUserId, targetUser.role, academyId);
+  const assign = async () => {
+    await db.collection(COLLECTIONS.users).doc(targetUserId).update({
+      academyId,
+      updatedAt: Timestamp.now(),
+    });
+    await setClaims(targetUserId, targetUser.role, academyId);
+  };
+  if (targetUser.role === 'student' && targetUser.academyId !== academyId) {
+    await changeActiveAcademy(targetUserId, academyId, assign);
+  } else {
+    await assign();
+  }
 
   return {
     userId: targetUserId,
@@ -1314,6 +1313,12 @@ export const setStudentAttendanceBonus = onCall(callableOptions, async (request)
     'Voce so pode alterar alunos da sua unidade.',
   );
 
+  // A ficha do aluno manda o bonus em todo salvamento, mesmo sem mudanca. Reposicionar o marco nesse
+  // caso perderia o progresso do grau so por alguem ter editado o telefone.
+  if (attendanceCountBonus === Math.max(0, Math.floor(targetUser.attendanceCountBonus ?? 0))) {
+    return { userId: targetUserId, attendanceCountBonus };
+  }
+
   // Reacerta marco + bonus JUNTOS: gravar o bonus isolado dessincronizaria o marco e poderia
   // jogar o aluno em "colocacao manual" (aulas reais vazando como progresso do grau). Derivamos
   // o gradeProgress a partir de organic+novoBonus e deixamos o helper posicionar marco e bonus.
@@ -1321,15 +1326,7 @@ export const setStudentAttendanceBonus = onCall(callableOptions, async (request)
   const maxStripes = resolveMaxStripesForBelt(targetUser.belt, beltCtx);
   const stripes = Math.min(maxStripes, Math.max(0, Math.floor(targetUser.stripes ?? 0)));
   const stripeEvery = resolveStripeEveryForBelt(targetUser.belt, beltCtx);
-  const attendanceQuery = db
-    .collection(COLLECTIONS.attendances)
-    .where('academyId', '==', targetUser.academyId)
-    .where('userId', '==', targetUserId);
-  const [totalSnap, nonCountingSnap] = await Promise.all([
-    attendanceQuery.count().get(),
-    attendanceQuery.where('countsAsAttendance', '==', false).count().get(),
-  ]);
-  const organic = totalSnap.data().count - nonCountingSnap.data().count;
+  const organic = await countCountedAttendances(targetUserId);
   const gradeProgress = Math.max(0, (organic + attendanceCountBonus) - stripes * stripeEvery);
   const resolved = resolveBeltStartAndBonus(organic, stripes, stripeEvery, gradeProgress);
 
@@ -1337,6 +1334,7 @@ export const setStudentAttendanceBonus = onCall(callableOptions, async (request)
   await db.collection(COLLECTIONS.users).doc(targetUserId).update({
     attendanceCountBonus: resolved.attendanceCountBonus,
     attendanceCountAtBeltStart: resolved.attendanceCountAtBeltStart,
+    attendanceTotalsAllUnits: true,
     updatedAt: now,
   });
 
@@ -2244,11 +2242,13 @@ export const switchActiveAcademy = onCall(callableOptions, async (request) => {
   );
 
   if (actor.user.academyId !== academyId) {
-    await db.collection(COLLECTIONS.users).doc(actor.uid).update({
-      academyId,
-      updatedAt: Timestamp.now(),
+    await changeActiveAcademy(actor.uid, academyId, async () => {
+      await db.collection(COLLECTIONS.users).doc(actor.uid).update({
+        academyId,
+        updatedAt: Timestamp.now(),
+      });
+      await setClaims(actor.uid, 'student', academyId);
     });
-    await setClaims(actor.uid, 'student', academyId);
   }
 
   return {
@@ -2295,13 +2295,20 @@ export const adminSetUserMemberships = onCall(callableOptions, async (request) =
   const nextActive = memberships.includes(currentActive) ? currentActive : memberships[0];
   const academyChanged = nextActive !== currentActive;
 
-  await db.collection(COLLECTIONS.users).doc(targetUserId).update({
-    memberships,
-    academyId: nextActive,
-    updatedAt: Timestamp.now(),
-  });
+  const applyMemberships = async () => {
+    await db.collection(COLLECTIONS.users).doc(targetUserId).update({
+      memberships,
+      academyId: nextActive,
+      updatedAt: Timestamp.now(),
+    });
+    if (academyChanged) {
+      await setClaims(targetUserId, 'student', nextActive);
+    }
+  };
   if (academyChanged) {
-    await setClaims(targetUserId, 'student', nextActive);
+    await changeActiveAcademy(targetUserId, nextActive, applyMemberships);
+  } else {
+    await applyMemberships();
   }
 
   return { userId: targetUserId, memberships, academyId: nextActive };

@@ -7,6 +7,7 @@ import {
   resolveProgressionTargets,
   resolveStripeEveryForBelt,
 } from '../services/progression';
+import { countCountedAttendances } from '../services/attendanceTotals';
 import { syncUserDerivedState } from '../services/userState';
 
 // Script de varredura: corrige alunos cuja progressao ficou com aulas contadas em dobro apos uma
@@ -76,25 +77,10 @@ async function resolveAcademyId(slug?: string): Promise<string | undefined> {
   return snapshot.docs[0].id;
 }
 
-async function countOrganicAttendances(academyId: string, userId: string): Promise<number> {
-  const baseQuery = db
-    .collection(COLLECTIONS.attendances)
-    .where('academyId', '==', academyId)
-    .where('userId', '==', userId);
-  const [totalSnap, nonCountingSnap] = await Promise.all([
-    baseQuery.count().get(),
-    baseQuery.where('countsAsAttendance', '==', false).count().get(),
-  ]);
-  return totalSnap.data().count - nonCountingSnap.data().count;
-}
-
 // Presencas contaveis a partir de `since` (inclusive) = progresso real desde a ultima graduacao.
-async function countAttendancesSince(academyId: string, userId: string, since: Timestamp): Promise<number> {
-  const snapshot = await db
-    .collection(COLLECTIONS.attendances)
-    .where('academyId', '==', academyId)
-    .where('userId', '==', userId)
-    .get();
+async function countAttendancesSince(userId: string, since: Timestamp, academyId?: string): Promise<number> {
+  const query = db.collection(COLLECTIONS.attendances).where('userId', '==', userId);
+  const snapshot = await (academyId ? query.where('academyId', '==', academyId) : query).get();
   const sinceMs = since.toMillis();
   return snapshot.docs.reduce((acc, doc) => {
     const attendance = doc.data() as AttendanceDoc;
@@ -145,7 +131,11 @@ async function main(): Promise<void> {
       continue; // faixa terminal / sem graus por aula
     }
 
-    const organic = await countOrganicAttendances(userAcademyId, userId);
+    // O marco gravado vale para a contagem em que foi feito: todas as unidades, ou so a ativa em quem
+    // ainda nao passou por ensureAllUnitsTotals. O marco novo e sempre sobre a soma de todas.
+    const countedUnit = user.attendanceTotalsAllUnits ? undefined : userAcademyId;
+    const organic = await countCountedAttendances(userId, countedUnit);
+    const allUnitsOrganic = countedUnit ? await countCountedAttendances(userId) : organic;
     const bonus = Math.max(0, Math.floor(user.attendanceCountBonus ?? 0));
     const total = organic + bonus;
 
@@ -166,12 +156,12 @@ async function main(): Promise<void> {
     // Preserva o progresso real desde a ultima graduacao; sem timestamp, reinicia o grau em 0.
     // M8: clampa a stripeEvery — mais que um ciclo = promocao de grau pendente, nao progresso do grau atual.
     const since = user.lastStripeDateOverride ?? user.lastGradeApprovalAt ?? null;
-    const rawGradeProgress = since ? await countAttendancesSince(userAcademyId, userId, since) : 0;
+    const rawGradeProgress = since ? await countAttendancesSince(userId, since, countedUnit) : 0;
     const gradeProgress = Math.min(rawGradeProgress, stripeEvery);
     if (rawGradeProgress > stripeEvery) {
       console.warn(`[fix] ${userId}: ${rawGradeProgress} aulas desde a ultima graduacao > stripeEvery ${stripeEvery}; clampado (possivel promocao de grau pendente).`);
     }
-    const resolved = resolveBeltStartAndBonus(organic, stripes, stripeEvery, gradeProgress);
+    const resolved = resolveBeltStartAndBonus(allUnitsOrganic, stripes, stripeEvery, gradeProgress);
 
     console.log(
       JSON.stringify(
@@ -184,7 +174,7 @@ async function main(): Promise<void> {
             attendanceCountAtBeltStart: user.attendanceCountAtBeltStart ?? null,
             attendanceCountBonus: bonus,
           },
-          calculo: { organic, bonus, stripeEvery, stripes, total, gradeProgress },
+          calculo: { organic, allUnitsOrganic, bonus, stripeEvery, stripes, total, gradeProgress },
           depois: {
             attendanceCountAtBeltStart: resolved.attendanceCountAtBeltStart,
             attendanceCountBonus: resolved.attendanceCountBonus,
@@ -205,6 +195,7 @@ async function main(): Promise<void> {
     await db.collection(COLLECTIONS.users).doc(userId).update({
       attendanceCountAtBeltStart: resolved.attendanceCountAtBeltStart,
       attendanceCountBonus: resolved.attendanceCountBonus,
+      attendanceTotalsAllUnits: true,
       updatedAt: Timestamp.now(),
     });
 

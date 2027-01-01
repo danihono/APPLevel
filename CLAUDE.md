@@ -223,6 +223,12 @@ Perfil (salvo em `users/{uid}.language` e no `localStorage`). Sem biblioteca ext
   que cria a presença e reconte com `syncClassAttendanceCount` (`functions/src/services/userState.ts`).
   Nunca grave "valor lido + 1": o professor marca vários alunos em sequência e as chamadas se
   sobrepõem. Para consertar contadores antigos: `npm run firebase:fix:class-attendance-counts -- --dryRun`.
+- `users/{id}.attendanceCount` (perfil e progresso de faixa) soma as presenças de **todas** as unidades +
+  bônus; ranking, missões, limite diário e números da academia são **por unidade**
+  (`unitAttendanceCount`; no frontend, `getUnitAttendanceCount`). Para contar presenças do aluno no backend
+  use `countCountedAttendances` (`functions/src/services/attendanceTotals.ts`) e, ao trocar a unidade ativa,
+  `changeActiveAcademy`. Quem ainda não tem `attendanceTotalsAllUnits` é convertido no primeiro recálculo,
+  sem mudar o progresso do grau (`attendanceCountAtBeltStart` pode ficar negativo).
 - Reconhecimento facial (`functions/src/services/faceRecognition.ts` e `faceMatching.ts`): roda dentro da
   function com `@vladmandic/face-api` + TensorFlow WASM, sem serviço externo. **Nunca importe essas libs no
   topo de um módulo** (deixaria a partida de todas as functions lenta). Fotos não são guardadas; os vetores

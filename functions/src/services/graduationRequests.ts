@@ -68,7 +68,8 @@ function buildGraduationNotificationBody(params: {
   return `${params.user.displayName} esta a 1 aula do proximo ${target} e aguarda avaliacao da equipe.`;
 }
 
-// Mantem a pendencia `pending` mais recente e supersede as demais. Resiliente a corridas: duas
+// Mantem a pendencia `pending` mais recente da unidade ativa e supersede as demais, inclusive as de
+// outra unidade (o aluno tem um progresso so e nao pode aparecer em duas listas). Resiliente a corridas: duas
 // pendencias simultaneas nao quebram mais todo o sync do aluno (antes findSingleByFields lancava
 // failed-precondition com >1 resultado, travando presenca/ranking/missoes ate intervencao manual).
 async function findAndDedupePendingRequests(
@@ -78,7 +79,6 @@ async function findAndDedupePendingRequests(
 ): Promise<PendingRequestRecord | undefined> {
   const snapshot = await db
     .collection(COLLECTIONS.graduationRequests)
-    .where('academyId', '==', academyId)
     .where('userId', '==', userId)
     .where('status', '==', 'pending')
     .get();
@@ -90,7 +90,8 @@ async function findAndDedupePendingRequests(
     .map((doc) => ({ id: doc.id, data: doc.data() as GraduationApprovalRequestDoc }))
     .sort((a, b) => (b.data.createdAt?.toMillis?.() ?? 0) - (a.data.createdAt?.toMillis?.() ?? 0));
 
-  const [keep, ...stale] = records;
+  const keep = records.find((record) => record.data.academyId === academyId);
+  const stale = records.filter((record) => record !== keep);
   if (stale.length > 0) {
     const batch = db.batch();
     for (const record of stale) {

@@ -77,7 +77,10 @@ export interface UserRecord {
   photoPath?: string;
   /** Fotos de rosto cadastradas para a presenca por foto do grupo. */
   facePhotoCount?: number;
+  // Soma de todas as unidades + bonus (perfil e progresso de faixa).
   attendanceCount: number;
+  // So da unidade ativa + bonus: use em ranking e numeros da academia (getUnitAttendanceCount).
+  unitAttendanceCount?: number;
   attendanceCountBonus?: number;
   attendanceCountAtBeltStart?: number;
   qrCheckinsCount: number;

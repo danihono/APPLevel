@@ -469,6 +469,32 @@ export function resolveProgressionTargets(
   };
 }
 
+// Quantas aulas da faixa atual o aluno aparenta ter (graus completos + aulas no grau) e o marco
+// usado para chegar nesse numero. Serve para trocar a base da contagem sem mexer no progresso:
+// com o marco em `novoTotal - position`, resolveProgressionTargets devolve os mesmos numeros.
+export function resolveBeltPosition(
+  currentBelt: string,
+  currentStripes: number,
+  totalAttendances: number,
+  rules?: Partial<ProgressionRules> | null,
+  options?: ProgressionContextOptions,
+): { start: number; position: number; stripeFloor: number } {
+  const context = resolveProgressionContext(currentBelt, normalizeProgressionRules(rules), options);
+  const milestone = getMilestoneByBelt(currentBelt, context.milestones) ?? context.milestones[0];
+  const stripes = Math.min(milestone.maxStripes, Math.max(0, Math.floor(currentStripes)));
+  const start = getEffectiveMilestoneStart(totalAttendances, milestone, options);
+  const stripeFloor = stripes * milestone.stripeEvery;
+  const isManuallyPlaced = totalAttendances < start + stripeFloor;
+
+  return {
+    start,
+    position: isManuallyPlaced
+      ? stripeFloor + Math.min(totalAttendances, milestone.stripeEvery)
+      : totalAttendances - start,
+    stripeFloor,
+  };
+}
+
 export function resolveNextProgressionStep(
   currentBelt: string,
   currentStripes: number,

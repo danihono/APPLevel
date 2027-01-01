@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { calculateRecentParticipation, PARTICIPATION_WINDOW_MS } from '../attendanceUtils';
+import { calculateRecentParticipation, getUnitAttendanceCount, PARTICIPATION_WINDOW_MS } from '../attendanceUtils';
 import { subscribeToRecentParticipation } from '../services/firebase/data';
 import {
   FOCUS_PERIOD_OPTIONS,
@@ -247,7 +247,7 @@ const SuperadminDashboardView: React.FC<SuperadminDashboardViewProps> = ({
     const masterBlackCount = academyScopedUsers.filter(isMasterBlack).length;
     const masterBlackLimit = Math.max(academyEntry.masterBlackLimit ?? 1, 1);
     const averageAttendance = activeStudents.length > 0
-      ? Math.round(activeStudents.reduce((sum, entry) => sum + (entry.attendanceCount ?? 0), 0) / activeStudents.length)
+      ? Math.round(activeStudents.reduce((sum, entry) => sum + getUnitAttendanceCount(entry), 0) / activeStudents.length)
       : 0;
     const lastActivityAt = getLatestDate([
       safeToDate(academyEntry.updatedAt),

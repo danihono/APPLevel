@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { MessageCircle, Phone, Trophy, UserMinus } from 'lucide-react';
 import { beltLabel, getUserProgressionSummary, type ProgressionRules } from '../beltCatalog';
+import { getUnitAttendanceCount } from '../attendanceUtils';
 import { CommitmentBadge } from './CommitmentBar';
 import { resolveCommitment, summarizeMonthlyAttendanceByUser, type CommitmentResult } from '../commitmentScale';
 import { stripDate } from '../calendarUtils';
@@ -232,7 +233,7 @@ const AcademyAttendancePanels: React.FC<AcademyAttendancePanelsProps> = ({
       .map((student) => ({
         student,
         attendanceCount: periodStartMillis === null
-          ? Math.max(0, Math.floor(student.attendanceCount ?? 0))
+          ? getUnitAttendanceCount(student)
           : periodAttendanceByUserId.get(student.id) ?? 0,
       }))
       .filter((row) => row.attendanceCount > 0)

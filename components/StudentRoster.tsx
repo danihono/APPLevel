@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ALL_BELTS, beltLabel, getBeltMeta, getBlackBeltProgressForUser, getGradeProgressLabel, getUserProgressionSummary, type ProgressionRules } from '../beltCatalog';
 import { BarChart3, ChevronRight, List, Search, SlidersHorizontal, UserX, X } from 'lucide-react';
+import { getUnitAttendanceCount } from '../attendanceUtils';
 import AvatarWithBelt from './AvatarWithBelt';
 import BeltImage from './BeltImage';
 import { CommitmentBadge } from './CommitmentBar';
@@ -487,7 +488,8 @@ const StudentRoster: React.FC<StudentRosterProps> = ({
       .map((student) => ({
         student,
         attendanceCount: isOfficialTotalRanking
-          ? Math.max(0, Math.floor(student.attendanceCount ?? 0))
+          // "Todas as unidades" compara a rede inteira: vale o total somado.
+          ? (enableAcademyFilter && !selectedAcademyId ? Math.max(0, Math.floor(student.attendanceCount ?? 0)) : getUnitAttendanceCount(student))
           : attendanceCountByUserId.get(student.id) ?? 0,
       }))
       .sort((left, right) => {
@@ -498,7 +500,7 @@ const StudentRoster: React.FC<StudentRosterProps> = ({
 
         return left.student.name.localeCompare(right.student.name, 'pt-BR');
       })
-  ), [attendanceCountByUserId, filteredStudents, isOfficialTotalRanking]);
+  ), [attendanceCountByUserId, enableAcademyFilter, filteredStudents, isOfficialTotalRanking, selectedAcademyId]);
 
   const topRankByUserId = useMemo(() => {
     const next = new Map<string, number>();

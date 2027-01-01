@@ -12,8 +12,8 @@ import {
   UserMissionDoc,
 } from '../domain/models';
 import { db } from '../lib/firebase';
-import { findSingleByFields, getUserDoc } from '../lib/context';
 import { assertCondition } from '../lib/errors';
+import { countCountedAttendances, ensureAllUnitsTotals, findLastAttendanceAt } from './attendanceTotals';
 import { syncGraduationApprovalRequest } from './graduationRequests';
 import { resolveProgressionTargets } from './progression';
 
@@ -282,13 +282,17 @@ async function syncUserMissions(userId: string, userRole: Role, academyId: strin
   return totalRewardPoints;
 }
 
-async function upsertRanking(userId: string, academyId: string, user: UserDoc, ranking: RankingBreakdown): Promise<void> {
-  const existing = await findSingleByFields<RankingDoc>(COLLECTIONS.rankings, [
-    ['academyId', '==', academyId],
-    ['userId', '==', userId],
-  ]);
-
-  const rankingRef = existing ? db.collection(COLLECTIONS.rankings).doc(existing.id) : db.collection(COLLECTIONS.rankings).doc();
+async function upsertRanking(
+  userId: string,
+  academyId: string,
+  user: UserDoc,
+  ranking: RankingBreakdown,
+  userRankings: FirebaseFirestore.QuerySnapshot,
+): Promise<void> {
+  // Id fixo para ranking novo: dois recalculos ao mesmo tempo gravam o mesmo documento. Com id
+  // aleatorio criavam dois, e a partir dai todo recalculo do aluno falhava.
+  const existing = userRankings.docs.find((doc) => doc.get('academyId') === academyId);
+  const rankingRef = existing?.ref ?? db.collection(COLLECTIONS.rankings).doc(`${academyId}_${userId}`);
   const now = Timestamp.now();
   const payload: RankingDoc = {
     academyId,
@@ -296,7 +300,7 @@ async function upsertRanking(userId: string, academyId: string, user: UserDoc, r
     displayName: user.displayName,
     belt: user.belt,
     score: ranking.score,
-    position: existing?.data.position ?? 0,
+    position: (existing?.get('position') as number | undefined) ?? 0,
     attendancePoints: ranking.attendancePoints,
     consistencyPoints: ranking.consistencyPoints,
     competitionPoints: ranking.competitionPoints,
@@ -337,12 +341,32 @@ export async function syncUserDerivedState(
     'Usuario precisa estar vinculado a uma academia antes de sincronizar estado derivado.',
   );
 
-  const user = await getUserDoc(userId);
-  const rawMetrics = await computeEngagementMetrics(userId, normalizedAcademyId);
+  const user = await ensureAllUnitsTotals(userId, normalizedAcademyId);
+  const activeAcademyId = user.academyId?.trim() || normalizedAcademyId;
+  const isActiveUnit = normalizedAcademyId === activeAcademyId;
   const bonus = Math.max(0, Math.floor(user.attendanceCountBonus ?? 0));
+
+  // `metrics` e so desta unidade (ranking e missoes); `attendanceCount` soma todas (perfil e faixa).
+  const [rawMetrics, allUnitsCount, rules, rankingsSnapshot] = await Promise.all([
+    computeEngagementMetrics(userId, normalizedAcademyId),
+    countCountedAttendances(userId),
+    loadAcademyRules(activeAcademyId),
+    db.collection(COLLECTIONS.rankings).where('userId', '==', userId).get(),
+  ]);
   const metrics = bonus > 0 ? { ...rawMetrics, attendanceCount: rawMetrics.attendanceCount + bonus } : rawMetrics;
-  const rules = await loadAcademyRules(normalizedAcademyId);
-  const progression = resolveProgressionTargets(user.belt, user.stripes, metrics.attendanceCount, rules, {
+  const attendanceCount = allUnitsCount + bonus;
+  const unitIds = [...new Set([
+    normalizedAcademyId,
+    activeAcademyId,
+    ...(user.memberships ?? []),
+    // Toda unidade em que o aluno ja foi recalculado tem um ranking dele, mesmo depois de sair dela.
+    ...rankingsSnapshot.docs.map((doc) => doc.get('academyId') as string),
+  ])].filter(Boolean);
+  const lastAttendanceAt = unitIds.length === 1
+    ? metrics.lastAttendanceAt
+    : await findLastAttendanceAt(userId, unitIds);
+
+  const progression = resolveProgressionTargets(user.belt, user.stripes, attendanceCount, rules, {
     birthDate: user.birthDate,
     kidsCategory: user.kidsCategory,
     attendanceCountBonus: bonus,
@@ -351,36 +375,39 @@ export async function syncUserDerivedState(
   const missionPoints = await syncUserMissions(userId, user.role, normalizedAcademyId, metrics);
   const ranking = calculateRanking(metrics, missionPoints);
   const now = Timestamp.now();
-  const batch = db.batch();
 
-  batch.update(db.collection(COLLECTIONS.users).doc(userId), {
-    attendanceCount: metrics.attendanceCount,
-    qrCheckinsCount: metrics.qrCheckinsCount,
-    currentStreak: metrics.currentStreak,
-    longestStreak: metrics.longestStreak,
-    competitionPoints: metrics.competitionPoints,
-    missionPoints,
-    rankingPoints: ranking.score,
-    beltPromotions: metrics.beltPromotions,
+  await db.collection(COLLECTIONS.users).doc(userId).update({
+    attendanceCount,
+    // Numeros por unidade: o cadastro guarda os da unidade ativa. Recalcular outra unidade (ex.: aluno
+    // aceito em uma segunda) nao pode zerar estes campos.
+    ...(isActiveUnit ? {
+      unitAttendanceCount: metrics.attendanceCount,
+      qrCheckinsCount: metrics.qrCheckinsCount,
+      currentStreak: metrics.currentStreak,
+      longestStreak: metrics.longestStreak,
+      competitionPoints: metrics.competitionPoints,
+      missionPoints,
+      rankingPoints: ranking.score,
+      beltPromotions: metrics.beltPromotions,
+    } : {}),
     nextStripeAttendanceTarget: progression.nextStripeAttendanceTarget,
     nextBeltAttendanceTarget: progression.nextBeltAttendanceTarget,
     currentStripeProgress: progression.currentStripeProgress,
     classesToNextStripe: progression.classesToNextStripe,
     currentBeltProgress: progression.currentBeltProgress,
     totalClassesToNextBelt: progression.totalClassesToNextBelt,
-    lastAttendanceAt: metrics.lastAttendanceAt,
+    lastAttendanceAt,
     updatedAt: now,
   });
 
-  await batch.commit();
   if (!options?.skipGraduationSync) {
     await syncGraduationApprovalRequest({
-      academyId: normalizedAcademyId,
+      academyId: activeAcademyId,
       userId,
       user,
-      attendanceCount: metrics.attendanceCount,
+      attendanceCount,
       rules,
-      lastAttendanceAt: metrics.lastAttendanceAt,
+      lastAttendanceAt,
     });
   }
   await upsertRanking(
@@ -392,6 +419,7 @@ export async function syncUserDerivedState(
       rankingPoints: ranking.score,
     },
     ranking,
+    rankingsSnapshot,
   );
 
   if (options?.recalculatePositions !== false) {
@@ -400,7 +428,7 @@ export async function syncUserDerivedState(
 
   return {
     academyId: normalizedAcademyId,
-    attendanceCount: metrics.attendanceCount,
+    attendanceCount,
     belt: user.belt,
     stripes: user.stripes,
     kidsCategory: user.kidsCategory,
@@ -413,6 +441,17 @@ export async function syncUserDerivedState(
     currentBeltProgress: progression.currentBeltProgress,
     totalClassesToNextBelt: progression.totalClassesToNextBelt,
   };
+}
+
+// Troca de unidade ativa: antes dela, garante que o total ja soma todas as unidades (partindo do
+// progresso da unidade que o aluno esta deixando); depois, recalcula com os numeros da nova. A troca ja
+// foi gravada quando o recalculo roda, entao uma falha nele so atrasa os numeros ate a proxima presenca.
+export async function changeActiveAcademy(userId: string, academyId: string, apply: () => Promise<void>): Promise<void> {
+  await ensureAllUnitsTotals(userId);
+  await apply();
+  await syncUserDerivedState(userId, academyId).catch((error: unknown) => {
+    console.error('changeActiveAcademy: falha ao recalcular o aluno na nova unidade.', { userId, academyId, error });
+  });
 }
 
 export async function syncAllUsersInAcademy(academyId: string): Promise<number> {

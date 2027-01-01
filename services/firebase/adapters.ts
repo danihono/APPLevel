@@ -182,6 +182,7 @@ export function toUiUser(params: {
     currentStripeProgress: relativeStripeProgress,
     currentBeltProgress: relativeBeltProgress,
     attendanceCount,
+    unitAttendanceCount: user.unitAttendanceCount,
     attendanceCountBonus: user.attendanceCountBonus ?? 0,
     attendanceCountAtBeltStart: user.attendanceCountAtBeltStart,
     lastGraduation: buildSafeDate(user.lastGraduationDateOverride ?? latestGraduationAt).toISOString(),

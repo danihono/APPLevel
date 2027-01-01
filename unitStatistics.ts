@@ -1,3 +1,4 @@
+import { getUnitAttendanceCount } from './attendanceUtils';
 import { getBeltMeta } from './beltCatalog';
 import { MONTH_WEEK_HEADER, resolveFocusPeriod, type FocusPeriodPreset } from './calendarUtils';
 import { getLocale, t } from './i18n';
@@ -489,9 +490,9 @@ export function computeUnitStatistics({
 
   const topStudents: UnitTopStudent[] = period === 'total' || usesClassCounterFallback
     ? [...activeStudentsList]
-      .sort((left, right) => (right.attendanceCount ?? 0) - (left.attendanceCount ?? 0))
+      .sort((left, right) => getUnitAttendanceCount(right) - getUnitAttendanceCount(left))
       .slice(0, 5)
-      .map((user) => ({ id: user.id, name: user.displayName, attendanceCount: user.attendanceCount ?? 0 }))
+      .map((user) => ({ id: user.id, name: user.displayName, attendanceCount: getUnitAttendanceCount(user) }))
     : [...attendanceCountByUserId.entries()]
       .filter(([userId]) => (userById.get(userId)?.role ?? 'student') === 'student')
       .sort((left, right) => right[1] - left[1])
@@ -532,7 +533,7 @@ export function computeUnitStatistics({
     timeZoneWarning: zone.isValid
       ? null
       : t('Fuso horário "{requested}" não é reconhecido — usando {zone}. Corrija em Gestão › Academia.', { requested: zone.requested, zone: zone.timeZone }),
-    profileAttendanceTotal: activeStudentsList.reduce((sum, user) => sum + (user.attendanceCount ?? 0), 0),
+    profileAttendanceTotal: activeStudentsList.reduce((sum, user) => sum + getUnitAttendanceCount(user), 0),
   };
 }
 

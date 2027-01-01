@@ -61,6 +61,7 @@ export interface User {
   currentStripeProgress: number;
   currentBeltProgress: number;
   attendanceCount: number;
+  unitAttendanceCount?: number;
   attendanceCountBonus?: number;
   attendanceCountAtBeltStart?: number;
   lastGraduation: string;

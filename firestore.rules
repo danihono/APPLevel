@@ -98,6 +98,7 @@ service cloud.firestore {
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'belt', 'stripes', 'grade', 'blackBeltDegreeManual',
           'attendanceCount', 'attendanceCountBonus', 'attendanceCountAtBeltStart',
+          'unitAttendanceCount', 'attendanceTotalsAllUnits',
           'lastGradeApprovalAt', 'lastStripeDateOverride', 'lastGraduationDateOverride',
           'role', 'academyId', 'memberships',
           'nextStripeAttendanceTarget', 'nextBeltAttendanceTarget',

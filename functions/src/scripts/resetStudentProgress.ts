@@ -2,6 +2,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { COLLECTIONS, UserDoc } from '../domain/models';
 import { db } from '../lib/firebase';
 import { normalizeBeltId, resolveBeltStartAndBonus, resolveMaxStripesForBelt, resolveStripeEveryForBelt } from '../services/progression';
+import { countCountedAttendances } from '../services/attendanceTotals';
 import { syncUserDerivedState } from '../services/userState';
 
 // Script pontual de correcao: zera a contagem de progressao de UM aluno, posicionando o
@@ -119,18 +120,6 @@ async function findUser(args: ResetArgs): Promise<{ id: string; data: UserDoc }>
   throw new Error('Informe --email, --userId ou --name para identificar o aluno.');
 }
 
-async function countOrganicAttendances(academyId: string, userId: string): Promise<number> {
-  const baseQuery = db
-    .collection(COLLECTIONS.attendances)
-    .where('academyId', '==', academyId)
-    .where('userId', '==', userId);
-  const [totalSnap, nonCountingSnap] = await Promise.all([
-    baseQuery.count().get(),
-    baseQuery.where('countsAsAttendance', '==', false).count().get(),
-  ]);
-  return totalSnap.data().count - nonCountingSnap.data().count;
-}
-
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const { id: userId, data: user } = await findUser(args);
@@ -149,7 +138,7 @@ async function main(): Promise<void> {
   const maxStripes = resolveMaxStripesForBelt(belt, beltCtx);
   const rawStripes = args.stripes != null ? args.stripes : Math.max(0, Math.floor(user.stripes ?? 0));
   const stripes = Math.min(maxStripes, Math.max(0, Math.floor(rawStripes)));
-  const organic = await countOrganicAttendances(academyId, userId);
+  const organic = await countCountedAttendances(userId);
   const stripeEvery = resolveStripeEveryForBelt(belt, beltCtx);
   // gradeProgress = 0: o reset posiciona o aluno no inicio do grau atual (0/stripeEvery).
   const { attendanceCountAtBeltStart, attendanceCountBonus } = resolveBeltStartAndBonus(
@@ -197,6 +186,7 @@ async function main(): Promise<void> {
     stripes,
     attendanceCountAtBeltStart,
     attendanceCountBonus,
+    attendanceTotalsAllUnits: true,
     updatedAt: Timestamp.now(),
   });
 

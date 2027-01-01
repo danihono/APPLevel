@@ -153,9 +153,14 @@ export interface UserDoc {
   photoPath?: string;
   // Quantas fotos de rosto o aluno cadastrou (os vetores ficam em face_profiles, sem leitura no app).
   facePhotoCount?: number;
+  // Presencas de TODAS as unidades + bonus: total do perfil e base do progresso de faixa.
   attendanceCount: number;
+  // So as da unidade ativa + bonus: rankings e numeros da academia.
+  unitAttendanceCount?: number;
   attendanceCountBonus?: number;
   attendanceCountAtBeltStart?: number;
+  // O marco acima ja considera todas as unidades (ver ensureAllUnitsTotals).
+  attendanceTotalsAllUnits?: boolean;
   qrCheckinsCount: number;
   currentStreak: number;
   longestStreak: number;

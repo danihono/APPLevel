@@ -23,6 +23,15 @@ export function resolveAttendanceDate(
     ?? toValidDate(attendance.createdAt);
 }
 
+// Total do aluno nos rankings e numeros de UMA academia: so as presencas da unidade ativa. O
+// `attendanceCount` soma todas as unidades e vale para o perfil e o progresso de faixa. Cadastro ainda
+// nao recalculado nao tem o campo por unidade; nele o total antigo ja era so da unidade.
+export function getUnitAttendanceCount(
+  student: { attendanceCount?: number | null; unitAttendanceCount?: number | null },
+): number {
+  return Math.max(0, Math.floor(student.unitAttendanceCount ?? student.attendanceCount ?? 0));
+}
+
 export const PARTICIPATION_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 // Participacao mede pessoas que treinaram, mesmo quando a aula nao pontua
